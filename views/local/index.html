@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>南方度假企鹅</title><link rel="stylesheet" href="./style.css?v=089g"></head>
+<body class="desk"><main>
+<div id="railHost">
+<nav id="rail" aria-label="本机管理">
+<div class="brand"><img src="./penguin.png" alt="" width="41" height="41"><div><small aria-hidden="true">Aethermate</small><h1>南方度假企鹅</h1></div></div>
+<div class="railGroup"><span>同行日常</span>
+<button data-tab="trail">生活轨迹</button><button data-tab="journal">日记与梦境</button><button data-tab="keeps">约定与珍藏</button></div>
+<div class="railGroup"><span>相识与记忆</span>
+<button data-tab="personal">角色档案</button><button data-tab="history">近聊编辑</button><button data-tab="memory">记忆宫殿</button></div>
+<div class="railGroup"><span>线上互动</span>
+<button data-tab="life">互动设置</button><button data-tab="gallery">表情包</button><button data-tab="space">QQ 空间</button><button data-tab="profile">个性签名</button></div>
+<div class="railGroup"><span>我的企鹅</span><button data-tab="hub">连接与角色</button></div>
+</nav></div>
+<div id="sheet">
+<header class="topbar"><button id="menuOpen" class="text" aria-controls="drawer" aria-label="打开导航" aria-expanded="false">菜单</button>
+<span id="currentPage">南方度假企鹅</span>
+<button class="text" id="roleLink" title="连接与角色" hidden><span id="who"></span></button>
+<button id="reload" class="ghost">重新读取</button></header>
+<nav id="chapters" aria-label="当前栏目" hidden></nav>
+<p id="notice" role="status">正在连接本机 AstrBot…</p>
+<div id="content">
+<p class="inset" id="activation" role="status" hidden></p>
+<div id="hub">
+<section id="setup" hidden>
+<div class="row"><h2 id="active">选择同行者</h2><button id="refresh" class="text">更新工坊列表</button></div>
+<div class="pick"><label>工坊角色<select id="role"></select></label><label>工坊预设<select id="preset"></select></label><label>电子羊模型<select id="model"></select></label><button id="select">保存并启用</button></div>
+<p id="presetHint"></p>
+<p id="expires"></p>
+<div class="row verify"><button id="checkAccess" class="text">检查电子羊连接 · 免费</button><span id="connectionResult" role="status"></span></div></section>
+<section id="connection" hidden aria-label="本机 QQ 接入">
+<div class="row"><h2>管理员 QQ · <span id="adminNumber"></span></h2><h2>当前 Bot · <span id="botNumbers"></span></h2></div>
+<p id="routeHint"></p>
+<div id="deliveryChecks" aria-live="polite" hidden></div>
+<div class="status-control">
+<label for="privateStatus"><span>企鹅状态回复　#sl / #napcat</span><span class="switch-wrap"><span id="statusValue" aria-hidden="true">已关闭</span><input id="privateStatus" type="checkbox" role="switch" aria-describedby="statusHelp" disabled></span></label>
+<p id="statusHelp">开启后，企鹅只在管理员私聊中回复「企鹅在线」。不调用模型，也不在群里回复这两条指令。</p>
+<details><summary>关闭后还有回复？还要关接入端的内置指令</summary>
+<p>这个滑块不修改 SnowLuma 或 NapCat。接入端可能先于企鹅自行回复。</p>
+<p>SnowLuma 2.4.2：节点配置 → 选中 Bot，核对 UIN → 通用设置 → 关闭「内置状态命令 #sl」→ 保存。不是「吞掉」开关。多个 Bot 需分别设置。</p>
+<p>使用 NapCat 时，在它自己的面板中核对 #napcat 状态命令，具体名称以所用版本为准。</p></details>
+</div></section>
+<div class="row inset" id="tourEntry"><h2>初次接入 QQ</h2><button id="tourOpen">重新查看接入引导</button></div>
+<details id="manual" class="inset"><summary>第一次用？手动连接 QQ · Windows 同一台电脑</summary>
+<div class="guide">
+<aside><strong>免责声明 · 下载前请先读</strong>
+<p><b>从 AstrBot 安装企鹅即可，无需另装企鹅 EXE。AstrBot 和 SnowLuma 只给项目方链接，不提供、代下或转发第三方安装包。</b> 南方度假企鹅只是 AstrBot 插件，不是 QQ 客户端，也不提供 QQ 登录服务。我们不代装、启动或配置第三方接入端，不修改 AstrBot 的机器人设置。下方操作都由你自己完成。</p>
+<p>SnowLuma 是独立第三方工具，不是腾讯官方产品。使用可能导致账号受限、消息或个人信息泄露、服务中断。请先阅读 QQ 用户协议、第三方许可和隐私说明，遵守适用法律，自行评估并承担风险。我们不保证第三方软件的安全、可用性或兼容性。无法确认来源或不接受风险，请不要继续。</p></aside>
+<p><b>管理员 QQ</b> 是你自己平时聊天的号。<b>Bot QQ</b> 是另一个由你控制、用来扮演角色的号。想让哪个号回消息，就要接入哪个号。给普通好友发指令无法绑定。</p>
+<p>只适用于 Windows 上直接运行的两个程序，不适用于 Docker、虚拟机或跨电脑。OneBot 是两个程序传消息的约定，不用单独下载。已有可用的 OneBot v11 连接？直接看第 4 步。</p>
+<h3>1　安装 AstrBot 和企鹅</h3>
+<ol><li>已有 AstrBot 就跳过。否则打开 <a href="https://github.com/AstrBotDevs/AstrBot-desktop/releases" target="_blank" rel="noreferrer noopener">AstrBot 桌面版项目发布页</a>，在 Assets 中选适合电脑的 Windows 安装包，安装后按向导初始化，进入 Bot 模式。<a href="https://docs.astrbot.app/deploy/astrbot/desktop.html" target="_blank" rel="noreferrer noopener">查看官方说明</a>。</li>
+<li>已有 AstrBot：在插件页用「从链接安装」，粘贴 <code>https://github.com/yesbabeiwill/astrbot_plugin_aethermate</code>。如果已从插件市场安装企鹅，直接打开插件页面。两种情况都不用运行企鹅安装器。</li>
+<li>在 AstrBot 管理面板（通常为 <code>http://localhost:6185</code>）打开「插件 → 南方度假企鹅 → 配置」，管理员 QQ 填<b>你自己的号</b>并保存。启用插件，进入「南方度假企鹅」页面。无需填模型 API。</li></ol>
+<h3>2　在 AstrBot 里创建接收消息的入口</h3>
+<p>左侧「机器人 → 创建机器人」。已有同一入口就编辑它，不要重复创建。</p>
+<dl><dt>消息平台类别</dt><dd><code>OneBot v11</code>，不是 QQ 官方机器人。</dd>
+<dt>机器人名称 / ID</dt><dd>新建可填 <code>penguin</code>，只是名字，不填 QQ 号。已有的不要改名。</dd>
+<dt>启用</dt><dd>打开。</dd>
+<dt>反向 Websocket 主机</dt><dd><code>127.0.0.1</code>（仅本机）。只填数字和点，不加 ws://、端口或 /ws。</dd>
+<dt>反向 Websocket 端口</dt><dd><code>6199</code>，不是面板端口 6185。</dd>
+<dt>反向 Websocket Token</dt><dd>用密码管理器生成一串独立随机字符（建议 32 位字母数字），保存好，第 3 步用同一串。不是 QQ 密码或电子羊密钥。不要留空、截图或发给别人。</dd>
+<dt>配置文件</dt><dd>保留默认，点「保存」。这时只是开好了接收入口，还没登录 Bot。</dd></dl>
+<h3>3　让 QQ 接入端连接上面的入口</h3>
+<p>我自己用的是 <a href="https://github.com/baixiangyuan/SnowLuma" target="_blank" rel="noreferrer noopener">SnowLuma（第三方仓库）</a>。这是个人使用示例，不是官方合作或安全背书。请核对发布者、许可和文件来源。仓库或发行包不可用时，不要下载来历不明的替代包。</p>
+<ol><li>决定使用后，在<b>该仓库</b>打开 <a href="https://github.com/baixiangyuan/SnowLuma/releases" target="_blank" rel="noreferrer noopener">Releases → Assets</a>。普通 Windows x64 选以 <code>-win-x64.zip</code> 结尾的完整包，不选 lite 或 Source code。全部解压后双击 <code>launcher.bat</code>，保留运行窗口。</li>
+<li>在电脑 QQ 登录准备扮演角色的 Bot。按接入端启动提示打开控制台（常用 <code>http://localhost:5099</code>）。请通过你有权使用的方式接入。控制台密码不是连接 Token。<b>只打开面板、看到「运行中」或只登录电脑 QQ 都不够</b>，请在接入端的账号列表里确认目标 Bot 号码和「已在线」标记。示例版本的账号状态在「进程注入」页，「可加载」不等于在线。没看到这个号就先停下。</li>
+<li>以 SnowLuma 2.4.2 为例：点左上角三条横线 → 节点配置 → 左侧「在线连接」选择 Bot。<b>核对「OneBot 协议端点」下面的 UIN 就是 Bot QQ</b>。节点按账号分开，旧号有节点不等于新号也有。</li>
+<li>先在这个 Bot 的「通用设置」关闭「内置状态命令 #sl」并保存。否则即使企鹅不回复，SnowLuma 也可能自行回复状态。其他接入端请另查自身的状态命令设置。</li>
+<li>选「WS 客户端」，不是 WS 服务端或 HTTP。没有对应节点再点「新建 WS 客户端」，已有就点铅笔编辑。</li></ol>
+<dl><dt>名称 / 启用</dt><dd>名称填 <code>AstrBot</code>，打开「启用」。</dd>
+<dt>目标 URL</dt><dd><code>ws://127.0.0.1:6199/ws</code>　整行填入，末尾 /ws 不能漏。不要填 0.0.0.0。</dd>
+<dt>角色 / 消息格式</dt><dd><code>Universal</code>（收发合一） / <code>数组</code>（array）。</dd>
+<dt>授权 Token</dt><dd>粘贴第 2 步同一串，前后不要有空格。其余保持默认。</dd></dl>
+<p>点「创建节点」或「保存修改」，回到列表确认开关已启用，再点右上角「保存」。节点计数不代表已连接。在 AstrBot「数据与日志 → 日志」可查 <code>aiocqhttp(OneBot v11) 适配器已连接</code>，多个入口时须再核对 Bot。保持两个程序和 Bot 在线。</p>
+<h3>4　先免费自检，再授权电子羊</h3>
+<ol><li>打开 AstrBot → 南方度假企鹅，点「重新读取」。核对管理员和当前 Bot。用<b>管理员 QQ 私聊 Bot</b>，只发 <code>同行自检</code>。收到带两个正确号码的回复，才算收发成功。自检不消耗电子羊余额。</li>
+<li>在同一私聊发 <code>同行配对</code>，打开自己刚收到的链接，登录电子羊，核对设备码并授权。五分钟内在同一私聊发 <code>同行连接</code>。不要转发链接。授权长期有效，可在工坊取消。</li>
+<li>在电子羊工坊把角色加入资源库，再回本机企鹅「连接与角色 → 重新读取 → 选择角色和模型 → 保存并启用」。普通聊天会按模型用量计费。</li></ol>
+<h3>5　让角色在私聊里发表情包（可选）</h3>
+<p>在本机「表情包」里导入图片，写一句描述，比如“猫咪捧着爱心，害羞地表达好感”。也可以确认计费后用支持视觉的当前模型补全空白描述。打开自主发表情并保存，角色会根据对话自己决定是否配图。平时只发送候选描述，不上传图库。只有确认识图才发送选中的缩略图。</p>
+<h3>卡住了？先看是哪一步</h3>
+<ul><li><b>显示已连接却没有回执：</b>先点企鹅面板「重新读取」。AstrBot → 配置文件 → 该机器人实际使用的配置 → 插件 → 可用插件，确认包含「南方度假企鹅」。再到「访问控制 → 白名单 → 白名单 ID 列表」核对面板给出的完整私聊 ID。不同入口的私聊 ID 不通用，不要关闭整个白名单。若原配置另有用途，给企鹅新建独立配置，在「机器人 → 此机器人的默认配置」选中它并保存。</li>
+<li><b>端口被占用：</b>先看是否已有入口；两个入口不要共用同一个消息端口，即使其中一个主机写的是 0.0.0.0；确需换端口，例如改成 6200，目标地址也改成 <code>ws://127.0.0.1:6200/ws</code>。不要开放公网端口。</li>
+<li><b>连不上：</b>检查两个程序是否运行，核对 WS 客户端、URL、两边 Token 和启用开关。401 / 403 先核对 Token，不要关闭鉴权。<a href="https://docs.astrbot.app/platform/aiocqhttp.html" target="_blank" rel="noreferrer noopener">AstrBot 接入文档</a></li>
+<li><b>没回复：</b>确认管理员没有填反、企鹅已启用、AstrBot 私聊白名单允许管理员。多个账号时以「同行自检」返回的 Bot 为准。</li>
+<li><b>自检成功但配对报 404：</b>QQ 已接通，电子羊配对服务未开放或地址不匹配。联系插件维护者，不要反复重装或换号。</li></ul>
+</div></details>
+<section id="start" hidden><h2>先检查 QQ，再授权电子羊</h2><ol>
+<li>管理员是你自己，Bot 是扮演角色、发消息的另一个 QQ。没看到 Bot 号码？展开上方「手动连接 QQ」。</li>
+<li>用管理员 QQ 私聊 Bot，发送「同行自检」。没收到回复？核对上面的号码、插件是否启用，以及 AstrBot 的私聊白名单。</li>
+<li>自检有回复后，向同一 Bot 发「同行配对」，打开链接核对设备码并授权。五分钟内回到同一私聊发「同行连接」，再点「重新读取」。</li>
+</ol><p>只有配对码限时。连接成功后，授权长期有效，直到你主动取消。</p></section>
+</div>
+<div id="work" hidden>
+<fieldset id="tools"><section id="history" hidden><div class="row"><h2>管理员私聊</h2><button class="text danger" id="clear">清空近聊</button></div>
+<p>仅编辑本机近聊，不会修改 QQ 原消息。本机最多留 512 条，已整理的原文仍可查看。<span id="windowHint"></span></p>
+<div id="lines"></div><button id="saveHistory">保存近聊</button></section>
+<section id="memory" hidden>
+<div data-pane="overview" id="memoryOverview"><div class="row"><h2>灵魂水晶</h2><button class="text" id="summary">补整理未归档 · 计费</button></div>
+<div id="memoryNumbers" class="memoryNumbers"></div>
+<div class="inset arc"><div class="row"><h3>下次私聊会读什么</h3><span id="arcCount" class="tag"></span></div><progress id="archiveBar" max="24" value="0"></progress>
+<p id="arcDetail"></p><p id="arcWarning"></p><button class="text" id="undoArchive" hidden>撤销上次归档</button></div>
+<div class="inset" id="memoryPolicy">
+<div class="row"><h3>管理员私聊</h3><div><button class="text" id="ownerZero">只看当前消息</button> <button class="text" id="ownerAll">全部近聊</button></div></div>
+<div class="pick"><label>私聊参考最近几条消息<input type="number" id="historyCount" min="0" max="64" step="1"></label><label>自定间隔 · 轮<input type="number" id="summaryEvery" min="2" max="32" step="1"></label></div>
+<div class="row"><label class="check"><input type="checkbox" id="useMemory">回复时读取灵魂水晶</label><label class="check"><input type="checkbox" id="useRules">使用角色档案里的本机词条</label></div>
+<div class="pick"><label>自动整理时机<select id="cycle"><option value="window">私聊条数已满</option><option value="rounds">按自定轮数</option></select></label>
+<label>整理后<select id="commit"><option value="draft">先让我核对草稿</option><option value="apply">自动启用新摘要</option></select></label></div>
+<label class="check"><input type="checkbox" id="memoryAuto">开启自动整理 · 单独计费</label>
+<label class="check"><input type="checkbox" id="captureCards">自动提炼私聊画像</label>
+<div id="portraitSetup" hidden><div class="pick"><label>提炼方式<select id="portraitMode"><option value="local">本机自述 · 免费</option><option value="summary">随宫殿整理 · 共用一次请求</option><option value="independent">独立反思 · 另计费</option><option value="legacy" hidden>旧版 · 自述与摘要拆分</option></select></label><label id="portraitPeriod">每几轮反思一次<input id="portraitEvery" type="number" min="2" max="32" value="6"></label></div>
+<span id="portraitHint"></span></div><p id="portraitStatus" hidden></p>
+<button id="portraitRefresh" class="text" hidden>更新工坊列表以检查智能画像</button>
+<p>一问一答通常算两条。填 0 不带近聊，暂停自动整理和依赖近聊的日常。超过 16 条会合并较早原文，过长优先保留最近的。仅管理员私聊，绝不混入访客记录。</p>
+<p id="cycleExample"></p><div class="row"><span id="memoryProgress"></span><button id="savePolicy">保存记忆设置</button></div></div><div id="review" class="inset" hidden><h3><span id="draftTitle">有一份待核对的记忆草稿</span></h3><p>载入后可以逐栏修改，点击保存才会写入。保存其他版本也会清掉这份草稿。</p><button id="reviewDraft">载入草稿</button> <button class="text" id="discardPreview">丢弃草稿</button></div></div><section id="portraits" data-pane="people browse tags maintain">
+<div id="directory" hidden>
+<div class="row recordTop"><h2>用户画像 <span id="peopleTotal"></span></h2><input type="search" id="findPerson" aria-label="查找用户" placeholder="查找 QQ 号或群号" maxlength="20"></div>
+<div id="peopleList" class="peopleList"></div><div id="peoplePages" class="pageBar"></div>
+</div>
+<div id="profileView">
+<div class="row recordTop"><button id="peopleBack" class="text" hidden>返回用户列表</button><h2 id="profileHeading">用户画像</h2>
+<select id="profileScope" aria-label="选择要查看的记忆"></select><button id="loadProfile" class="text">重新读取画像</button></div>
+<div id="profilePanel" hidden>
+<div id="personHero" class="recordHero" data-pane="people"></div>
+<div class="row portraitTools" data-pane="people"><span id="portraitScope"></span><button id="portraitOnce" class="text">提炼近聊 · 1 次计费</button></div>
+<div id="profileStats"></div>
+<div data-pane="people"><details id="identityFold"><summary>相识记录</summary><div class="inset" id="identityBox"><span id="acquaintance"></span>
+<div class="pick"><label>称呼<input id="personAlias" maxlength="30" placeholder="例如：小橘"></label><label>关系<input id="personRelation" maxlength="120" placeholder="例如：一起打本的队友"></label></div>
+<div class="row"><label class="check"><input type="checkbox" id="personAuto">随互动自动变化</label><label>熟悉度 · <output id="personScoreLabel"></output><input id="personScore" type="range" min="0" max="100"></label></div>
+<p>熟悉度由互动和记忆估算，不代表好感。群友资料可能用于本群回复。</p>
+<label>备注 · 只写适合在当前会话提及的内容<textarea rows="2" maxlength="600" id="groupNote"></textarea></label><button id="saveIdentity">保存相识记录</button></div>
+<details><summary>近期互动 · 最多 12 条</summary><div id="recentExchanges"></div></details>
+<div id="groupNoteBox" hidden><div class="row"><button class="text danger" id="forgetMember">清除这位群友的画像和近聊</button></div></div>
+</details><div id="profileGroups"></div></div><div data-pane="browse tags"><div class="cardFilters">
+<select id="kindFilter" aria-label="记忆类型"><option value="">全部类别</option></select>
+<select aria-label="筛选记忆" id="cardFilter"><option value="all">全部状态</option><option value="pending">待确认</option><option value="kept">已保留</option><option value="pin">已置顶</option></select>
+<input id="cardQuery" type="search" maxlength="500" aria-label="搜索内容或标签" placeholder="搜索内容或标签">
+<button id="probeTags">试算</button><button id="resetQuery" class="text">重置</button></div>
+<div id="resultBar" class="row"><span id="hitReport" aria-live="polite"></span><select id="cardOrder" aria-label="排序"><option value="default">待确认优先</option><option value="new">最新在前</option><option value="power">强度优先</option></select>
+<details class="powerInfo"><summary>强度规则</summary><p>待确认记忆不参与回忆。未置顶时每天减 1，标签命中并成功回复加 3。低于 11 只按标签唤起，不自动删除。</p></details></div>
+<div id="cardResults"><div class="crystalLegend"><span>类别</span><span>记忆内容</span><span>标签</span><span>强度</span><span>记录时间</span><span>操作</span></div><div id="cards"></div>
+<div class="pageBar" id="cardPages"></div></div>
+<section id="tagList" data-pane="tags"><div class="row recordTop"><h3>标签索引 <span id="tagTotal"></span></h3><input id="tagFind" type="search" placeholder="筛选标签名" aria-label="筛选标签"></div>
+<div class="tagColumns"><span>标签</span><span>类别</span><span>记忆引用</span><span>待确认</span></div><div id="tags"></div><div id="tagPages" class="pageBar"></div></section>
+</div><div data-pane="maintain"><hr><h3>维护与导入</h3>
+<label>从企鹅备份导入卡片 · 先进入待确认<input type="file" id="cardImport" accept="application/json,.json"></label><button id="importCards">导入当前画像</button><p id="maintenance"></p><p>只备份这份画像中已保留的卡片，不含原始聊天。当天再次整理会更新当天备份，最多保留三个日期。下载为本机明文 JSON，请妥善保管。</p>
+<button id="maintain">立即整理并备份 · 免费</button><div id="backups"></div>
+</div></div></div><button class="text danger" id="forgetMembers">清除本角色所有群友画像和存档</button></section>
+<section data-pane="feelings" id="hearts">
+<div class="row heartTop"><h2 id="heartTitle">角色心事</h2><button id="heartSwitch" aria-pressed="false">随整理提炼 · 关</button></div>
+<div id="heartStatus" role="status"></div>
+<div id="heartEmpty" class="firstPage"><h3>还没有留下心事</h3><p id="heartHelp"></p><button id="heartRefresh" hidden>更新工坊列表</button></div>
+<div id="heartShelf" hidden><div id="heartList" aria-label="心事目录"></div>
+<div class="firstPage" id="heartPage"><div class="row"><time id="heartDate"></time><span class="seal" id="heartMood"></span><span id="heartLevel"></span></div>
+<dl><dt>那天的事</dt><dd id="heartEvent"></dd><dt>当时的我</dt><dd id="heartVoice"></dd><dt>留在心里的</dt><dd id="heartImpression"></dd></dl>
+<div class="row heartActions"><button id="heartKeep">保留</button><button id="heartSource" class="text">查看原话</button><button id="heartDrop" class="text danger">删除</button></div><div id="heartQuotes" class="inset" hidden></div></div></div>
+<details><summary>什么时候会想起？</summary><p>只在你保留后生效，不写入用户画像。当天可进入日记，24 小时内可影响主动消息，7 天内可进入梦境或相关私聊。同一话题优先采用新感受。不会自动开启这些功能。</p></details></section>
+<section data-pane="notes"><div class="row"><h2>长期记忆</h2><span id="noteTotal" class="tag"></span></div><p id="noteHint">仅管理员私聊可读。选择分类查看或编辑，保存时一并写入五栏。</p><div id="noteTabs" class="noteTabs"></div><div id="table"></div><button id="saveMemory">保存到本机</button></section>
+<section data-pane="knowledge"><div class="row"><h2>群聊知识库</h2><button id="addKnowledge">新增条目</button></div><p>只写群内可以公开的资料。自动：每次附上；按标签：群友说到关键词才附上；隐藏：绝不带入。与个人画像分开，每群每次最多带入约 1000 字。</p><div id="knowledgeRows"></div><button id="saveKnowledge">保存群知识</button></section></section>
+<section id="journal" hidden>
+<section data-pane="today"><div class="row"><h2>今日手记</h2><span id="writingDay"></span></div>
+<div class="journalGrid"><article><h3>日记</h3><p>今天最挂心的事，还有当时没说出口的话。只参考今天的管理员私聊，最多 40 条。</p><div class="row"><button id="readDiary" hidden>翻阅今日日记</button><button id="writeDiary">写今日日记</button></div></article>
+<article><h3>梦境</h3><p>把醒来时还记得的片段写下来。取今天最多 20 条和此前七天最多 16 条私聊，梦不算真实经历。</p><div class="row"><button id="readDream" hidden>翻阅今日梦境</button><button id="writeDream">记录梦境</button></div></article></div>
+<p id="writingHint"></p><p id="writingStatus" role="status"></p></section>
+<section data-pane="echo" id="echoPanel"><h2 id="echoSummary">以太波动 · 已关闭</h2>
+<p>昨天挂心的事、醒来时的心情，可以悄悄留在今天的语气里。仅限管理员私聊，主动消息只参考心情。</p>
+<div class="echoGrid"><label class="check"><input id="echoDiary" type="checkbox">让日记影响对话</label><label class="check"><input id="echoDream" type="checkbox">让梦境影响对话</label></div>
+<p>最近的心情持续 24 小时，后半天逐渐变淡。问梦时只看梦醒后的心情。近七天里，聊到相关话题时最多参考一条日记感受。梦境只看最近一场，不把梦当成事实。</p>
+<label class="check"><input id="echoPace" type="checkbox">让心情影响生活节奏</label>
+<p>期待时可能早一点来找你，疲惫时可能多等一会儿。梦醒后若还不安，免打扰刚结束时也可能早点开口。只微调管理员私聊的主动联系时间和分条停顿，不会自动开启这些功能。</p>
+<p class="inset" id="paceNote" role="status" hidden></p>
+<div class="row"><label>愿意聊的梦 · 熟悉度至少 <output id="echoLevel"></output><input id="echoMinimum" type="range" min="0" max="100"></label><span id="echoScore" class="tag"></span></div>
+<p>私藏：不提供情节。含糊回应：只谈感觉。愿意聊：你问起且达到门槛后，才允许参考梦境摘要。角色可以选择不说。</p>
+<div class="row"><button id="saveEcho">保存以太波动设置</button><span id="echoHint"></span></div>
+<hr><label>试一句 · 本机判断，不发给模型<input type="text" id="echoQuery" maxlength="500" placeholder="你昨晚梦到了什么？"></label>
+<div class="row"><button class="text" id="testEcho">看看会想起什么</button><span id="echoResult" role="status"></span></div>
+</section>
+<section data-pane="schedule" id="writingPanel"><h2 id="writingSummary">每日自动写作 · 默认关闭</h2>
+<p>日记和梦境每天各自选时间，通常在所选时间前后 5 分钟内开始，不跨日期。晚些上线，在所选小时结束前仍可写。需企鹅在线且角色已启用。不会发 QQ，不受消息免打扰限制。自动写作与约定、整理共用每日额度，失败当天不重试。手动生成另计费。</p>
+<div class="writingTimes"><label class="check"><input type="checkbox" id="dailyDiary">每天写日记</label><select aria-label="日记时间" id="diaryHour"></select><label class="check"><input type="checkbox" id="dailyDream">每天记录梦境</label><select aria-label="梦境时间" id="dreamHour"></select></div>
+<button id="saveWriting">保存写作计划</button></section>
+<section data-pane="library"><div class="row"><h2>本机藏书</h2><select aria-label="筛选藏书" id="journalFilter"><option value="all">全部</option><option value="diary">日记</option><option value="dream">梦境</option><option value="star">仅看珍藏</option></select></div>
+<div id="journalEntries"></div><button class="text" id="moreEntries" hidden>再看十篇</button></section>
+</section>
+<section id="trail" hidden>
+<div id="daySummary"><div class="row"><h2 id="dayTitle"></h2><span id="trailDate"></span></div>
+<p id="dayCaption"></p></div>
+<div class="row almanac"><h3 id="dateRange"></h3><button id="allDays" class="text">全部片段</button></div>
+<div id="week" role="group" aria-label="最近七天，选择日期查看"></div>
+<div class="row daybar"><h3 id="dayHeading"></h3><div class="dayActions"><button id="trailEdit" class="text" aria-controls="trailPrefs" aria-expanded="false">记录设置</button><button id="writeTrail">记下此刻 · 计费</button></div></div>
+<div id="trailPrefs" class="inset" hidden>
+<label class="check"><input type="checkbox" id="trailOn">让角色记下自己的生活片段</label>
+<label>生活线索 · 可不填<input id="trailTopics" maxlength="80" placeholder="角色常去的地方、工作或爱好，例如：营地、旧琴"></label>
+<p>线索会交给模型匹配工坊世界书，请别填个人信息。</p>
+<div class="frequency" id="trailTimes" role="radiogroup" aria-label="每天自动记录几次">
+<label><input type="radio" name="frequency" value="0">只手动记</label><label><input type="radio" name="frequency" value="1">每天 1 次</label><label><input type="radio" name="frequency" value="2">每天 2 次</label><label><input type="radio" name="frequency" value="3">每天 3 次</label></div>
+<p>自动记录会避开免打扰时段，时间随机，错过不补。每次调用电子羊模型，和约定、整理、自动写作共用每日额度。手动记录另计费。都不会直接发 QQ。</p>
+<p>生成时会参考当前角色、匹配到的世界书和最多两段近况，不读取 QQ 聊天。开启后管理员私聊、主动联系、日记与梦境可参考片段。关闭后不再生成或引用，已有记录可单独删除。</p>
+<div class="row"><button id="saveTrail">保存轨迹设置</button><button class="text" id="cancelTrail">取消</button></div></div>
+<p id="trailStatus" role="status"></p>
+<div id="trailRows" aria-live="polite"></div>
+<div id="dayBooks"></div>
+<div class="row trailFoot"><span id="trailInfo"></span><span id="trailCount"></span></div>
+</section>
+<section id="personal" hidden>
+<div class="row"><h2>同行者的小档案</h2><button id="savePersonal">保存档案</button></div>
+<label>本机备注<input id="nickname" maxlength="30" placeholder="仅自己可见"></label>
+<p>企鹅会提示角色按 QQ 远程聊天的方式回复，不会因为出现线下动作而删改或拦下回复。想玩线下见面或长篇叙事，请到神典石或电脑版以太同行。</p>
+<label>我的世界书 · 每行一条<textarea id="rules" rows="4" maxlength="4000" placeholder="蓝风铃：我们第一次见面的花店。"></textarea></label>
+<p>仅在管理员本轮私聊提到关键词时发送对应资料。每轮最多 2 条，同一个词隔两轮再触发。最多 12 条，不改变工坊原文。</p>
+</section>
+<section id="gallery" hidden>
+<div class="row"><h2 id="shelfTitle">表情包</h2><span class="tag" id="shelfCount"></span></div>
+<p>角色看前文和图片描述，自己决定发不发、发哪张。只发给管理员，不发到群聊或访客私聊。普通对话最多附带 8 条描述，不传图，不另发模型请求。</p>
+<div class="inset">
+<label class="check"><input id="useStickers" type="checkbox">允许角色在私聊里自主发表情</label>
+<label class="check"><input id="initiativeStickers" type="checkbox">主动消息也可配图（需开启主动消息）</label>
+<label class="check"><input id="sharedStickers" type="checkbox">也从通用图库选图</label>
+<label class="check"><input id="collectStickers" type="checkbox">允许角色“偷表情” · 收藏管理员私聊发来的贴图</label>
+<p>仅收接入端明确标成贴图的图片，动图取首帧。收藏只存本机，不自动识图。补上描述后才能用于回复。</p>
+<div class="pick"><label>发送频率上限<select id="stickerPace"><option value="quiet">克制 · 每 6 轮一张</option><option value="natural">自然 · 每 3 轮一张</option><option value="often">活跃 · 每 2 轮一张</option><option value="free">斗图大师 · 每轮可发</option></select></label><button id="saveGallery">保存表情设置</button></div></div>
+<div class="row"><label>查看图库<select id="shelfScope"><option value="role">角色专属</option><option value="collected">偷来的表情包</option><option value="shared">通用图库</option></select></label><button class="ghost" id="fillCaptions">本页空白描述 · AI 识图</button></div>
+<p id="shelfHelp"></p>
+<div id="shelfImport" class="pick"><label>选择静图（可多选）<input type="file" multiple id="stickerFile" accept="image/jpeg,image/png,image/webp,image/gif"></label><label>图片描述（可稍后补）<input id="stickerKey" maxlength="100" placeholder="猫咪捧着爱心，害羞又开心"></label><button class="ghost" id="addSticker">导入本机</button></div>
+<p id="galleryStatus" role="status"></p><div id="stickers" class="stickers"></div>
+<div class="row" id="paging"><button id="shelfPrev" class="text">上一页</button><span id="pageNumber"></span><button id="shelfNext" class="text">下一页</button></div>
+</section>
+<section id="keeps" hidden>
+<div class="row"><h2>我们的约定</h2><span id="alarmTotal" class="tag"></span></div>
+<p>按电脑时间，在当前角色已启用、在线、授权有效且不在免打扰时，调用一次模型提醒你。错过不补，重要事项请另设闹钟。每天重复的约定需自行取消。</p>
+<div class="inset"><div class="pick"><label>提醒时间<input type="datetime-local" id="when"></label><label>约定内容<input id="alarmText" maxlength="180" placeholder="去海边看星星"></label></div>
+<div class="row"><label class="check"><input type="checkbox" id="daily">每天重复</label><button id="addAlarm">确认约定 · 到点计费</button></div></div>
+<div id="alarms"></div><hr><div class="row"><h2>珍藏</h2><span id="starTotal" class="tag"></span></div>
+<p>珍藏是独立副本。清空近聊不会删除它，模型也不会读取它。</p><input type="search" id="search" aria-label="搜索珍藏" placeholder="搜索一句话…"><div id="stars"></div>
+</section>
+<section id="life" hidden><div data-pane="access"><h2>私聊与群聊白名单</h2>
+<p>管理员私聊默认允许，不用填自己或 Bot。多个号码用逗号或换行分隔，留空则关闭对应类型。</p>
+<div class="pick" id="accessLists">
+<label>私聊白名单 · 好友 QQ 号<textarea rows="3" id="friends" placeholder="留空只回管理员" spellcheck="false"></textarea></label>
+<label>群聊白名单 · QQ 群号<textarea rows="3" id="groups" placeholder="留空不回群聊" spellcheck="false"></textarea></label>
+</div>
+<label class="check"><input type="checkbox" id="guests">允许当前角色回复白名单访客和群聊，使用我的余额</label>
+<p>名单各角色共用，回复开关按角色保存。默认只回 @ Bot 和已开启的戳一戳。群成员没有私聊权限。访客不读管理员记忆。</p>
+<div id="accessWarnings" class="delivery-warning" hidden></div>
+<div class="row"><button id="saveAccess">保存互动设置</button><span id="accessNote" role="status"></span></div>
+</div><div data-pane="visitors"><div class="row"><h2>访客与群友的记忆</h2><div><button class="text" id="visitorZero">只看当前消息</button> <button class="text" id="visitorAll">全部个人近聊</button></div></div>
+<div class="pick social"><label>访客私聊 · 每人 0–64 条<input id="guest_count" type="number" min="0" max="64"></label><label>群友与 Bot · 每人 0–64 条<input id="group_count" type="number" min="0" max="64"></label><label>同群公共发言 · 0–12 条<input id="nearby" type="number" min="0" max="12"></label></div>
+<p>0 表示不读该类近聊。个人近聊默认 16 条，超过 16 条较早部分合并，过长优先保留最近的。公共发言只缓存近 10 分钟的普通文字，每条最多 120 字，可能包含其他群友的发言。请先告知群友。</p>
+<label class="check"><input type="checkbox" id="remember">在本机按群、按人保存与 Bot 的对话和画像</label>
+<label class="check"><input type="checkbox" id="recall">读取本群此人的存档、公开备注与已确认的卡片</label>
+<label class="check"><input type="checkbox" id="shared_recall" aria-describedby="sharedHint">同时参考近期发言群友的记忆</label>
+<p id="sharedHint">需开启读取存档，公共发言至少 1 条。会带上 @Bot 和 Bot 回复，只匹配本群相关公开备注与已保留卡片。群里可能看到这些内容。不多调模型，输入用量可能增加。</p>
+<p>每人最多存 64 条对话、128 张卡片，每角色 500 份画像。记录与读取分开；关掉不会删除。开启记录后会从自述生成待确认卡片，也能「@Bot 灵魂水晶 喜欢喝茶」。到「记忆宫殿 → 用户画像」审核。</p>
+</div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
+<p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。访客和群聊共用回复间隔和每日用量，可在「消息限制」调整。</p>
+<label class="check"><input type="checkbox" id="topic_gate">只在看到提问或邀请时随机接话</label>
+<p>本机按问号、「有人」「求推荐」等文字判断，不额外调用模型。不会限制直接 @Bot。</p>
+<details><summary>最近为什么接话或没接话？</summary><p>重新读取可刷新。只展示一小时内每个群最后一次普通消息判断，不记录正文。被 AstrBot 拦截的消息不会到达这里。</p><div id="groupDecisions"></div></details>
+</div><div data-pane="vision"><h2>聊天识图</h2><div class="row"><label class="check"><input id="see_admin" type="checkbox">管理员私聊</label><label class="check"><input id="see_guest" type="checkbox">访客私聊</label><label class="check"><input id="see_group" type="checkbox">白名单群聊</label></div>
+<label class="check"><input id="see_reply" type="checkbox">也看引用消息里的图片</label>
+<p>只在上面勾选的聊天范围内生效。优先看新发的第一张图；没有新图时，才看 QQ 返回的直接引用里的第一张图。拿不到引用图时，请直接发原图。</p>
+<div class="inset"><div class="pick"><label>看图方式<select id="visionMode"><option value="native">聊天模型直接看图</option><option value="separate">独立视觉模型</option><option value="legacy">兼容旧服务 · 缩略图描述</option></select></label>
+<label id="edgeLabel">清晰度<select id="visionEdge"><option value="640">节省 · 640</option><option value="1024">标准 · 1024</option><option value="1600">细节 · 1600</option></select></label>
+<label id="recentLabel">带上最近几张图 · 0–3<input type="number" min="0" max="3" id="visionRecent"></label></div>
+<div id="visionSeparate"><label>电子羊视觉模型<select id="visionModel"></select></label><label>识图提示 · 可不填<textarea id="visionPrompt" maxlength="300" rows="2" placeholder="例如：请保留截图里的对话顺序，分清左右气泡"></textarea></label></div>
+<p id="visionInfo"></p><p>只在回复时处理，动图看首帧。不扫描群聊历史，不自动切换模型或重试。是否支持看图请按实际模型选择。</p></div>
+</div><div data-pane="pace"><h2>聊天节奏</h2><label class="check"><input id="merge" type="checkbox">等我说完 · 合并管理员连发的私聊（当前角色）</label><p>根据句尾稍等一会儿再一起回复，最多 5 秒或 6 条。只请求一次模型，近聊仍能逐条修改。指令、群聊和访客不参与。</p>
+<div class="inset" id="bubbleSettings"><h3>分气泡发送</h3>
+<label class="check"><input id="split" type="checkbox">分开发送，按下一条的字数模拟打字</label>
+<label class="check"><input id="casualBubbles" type="checkbox">口语化标点 · 句中保留逗号，气泡末尾去掉逗号。分开发时省去句号，保留问号、感叹号和省略号</label>
+<div class="pick"><label>打字速度（1–12 字/秒）<input id="typingSpeed" type="number" min="1" max="12" step="1" required></label><label>一轮最多几个气泡？（2–10）<input id="bubbleMax" type="number" min="2" max="10" required></label></div>
+<p id="typingExample"></p><p>优先按换行和句末标点拆分，短句不硬拆，超出数量的句子合并发送。私聊、群聊、重新回复、主动消息和约定提醒都生效。群聊只在第一条引用。分段本身不额外调用模型。</p></div>
+
+<label class="check"><input id="poke" type="checkbox">被戳一戳时，让角色回一句</label><p>只认戳 Bot 的动作，按当前会话回复并计费。同一个人在同一会话里每分钟最多回应一次。访客仍须开放白名单。</p>
+</div><div data-pane="initiative"><h2>主动消息</h2><p id="rhythm"></p><label class="check"><input type="checkbox" id="proactive">允许角色主动私聊管理员</label><label class="check"><input id="avoidRepeat" type="checkbox">拦住和近期主动消息过于相似的问候（已生成仍可能计费）</label><label>基础间隔（3–120 分钟）<input type="number" id="minutes" min="3" max="120"></label><div class="pick"><label>免打扰开始<select id="quietStart"></select></label><label>免打扰结束<select id="quietEnd"></select></label></div><p>可在「日记与梦境 → 以太波动」让心情影响等待时间。每次等待会有些变化，最多提前或推迟 5 分钟，最少等 3 分钟。免打扰按电脑时间，支持跨夜。未回复时第二次基础间隔加倍，两次未回即停。重启不补发，生成失败不重试。</p>
+<div class="inset">
+<label class="check"><input type="checkbox" id="unsaid">未说出口的话 · 有时把第二条主动消息留在心里</label>
+<p>上一条没等到回复时，角色有时会决定先不打扰你。这次不生成、不扣费，也不再追发。接下来 6 小时内你主动私聊时，他可能顺口提起，也可能不说。</p>
+<p id="unsaidHint"></p><button class="text" id="dismissUnsaid" hidden>让这个念头过去</button>
+</div>
+</div><div data-pane="usage"><h2>整理与访客记录</h2>
+<label class="check"><input type="checkbox" id="autoSummary">自动整理 · <span id="summaryInterval"></span></label>
+<p>计费与处理方式跟随「记忆宫殿 → 总览与整理」。</p>
+<p id="lastTask"></p><hr><h2>访客记录与用量</h2>
+<details><summary id="sessionTitle">访客会话</summary><p>只用当前角色。按群和发言人分开；同一人的私聊与群聊也不合并。每份最多 64 条，24 小时无互动或重启会清空临时会话。已开启的群友存档请到用户画像单独清理。</p><div id="sessions"></div></details>
+</div><div data-pane="limits"><h2 id="messageLimits">消息限制</h2>
+<div class="inset" id="hostRatePanel"><h3>AstrBot · 消息接收速度</h3>
+<p>按会话计算，不是每天的聊天总条数。改动会影响使用同一份配置的其他插件和 Bot。</p>
+<div id="hostRates"></div></div>
+<div class="inset"><h3>企鹅 · 访客和群聊回复间隔</h3>
+<label>两次回复至少间隔多少秒？（0 表示不限）<input id="guestCooldown" type="number" min="0" max="86400" required></label>
+<p>好友和群聊共用，不影响管理员私聊。随机接话仍按你设定的概率和间隔触发。</p></div>
+<div class="inset"><h3>企鹅 · 每日调用次数</h3><p>勾选「不限」不设每日上限；填 0 则停用该类。管理员手动聊天不计入这里。同一绑定下所有角色共享，按电脑日期重置。按调用尝试计数，识图和回复可能分别计次。不限不等于免费。</p>
+<div class="pick" id="limits"></div></div>
+</div><div class="row"><button id="settings">保存互动设置</button><button class="text" id="clearGuests">清空临时访客近聊</button></div>
+<div data-pane="usage"><hr><button class="text danger" id="erase">清空本角色全部本机内容及互动设置</button></div></section>
+<section id="profile" hidden>
+<div class="row"><h2 id="signTitle">自动换签名</h2><span class="tag" id="signCount"></span></div>
+<p>由当前角色自己写，直接换到 Bot 的 QQ 资料上，可能公开可见。不读私聊、记忆或本机词条。需接入端支持改签名。</p>
+<div class="inset"><div class="pick">
+<label>大约每隔<input id="signInterval" type="number" min="1" step="1" required></label>
+<label>单位<select id="signUnit"><option value="minute">分钟</option><option value="hour">小时</option><option value="day">天</option></select></label>
+<label>每天最多生成几次<input id="signLimit" type="number" min="1" max="1440" step="1" required></label></div>
+<p id="signCost" aria-live="polite"></p><div class="row"><button id="saveSign">开启自动换签名</button><button id="disableSign" class="text danger">关闭自动换签名</button></div></div>
+<p id="signStatus" role="status"></p><hr><h3>哪些时候不会换？</h3>
+<p>按电脑时间运行，遵守互动设置里的免打扰。暂停、离线或取消授权后不改，恢复后到期任务最多做一次。免打扰期间到期的签名，结束后再随机等最多 5 分钟。重复内容跳过，生成仍可能计费。QQ 返回异常时自动停下，不连续重试。</p>
+<p>切回时确认恢复，无需重设。重启电脑不用重新配对。关闭不会还原已经更新的签名。</p>
+</section>
+<section id="space" hidden>
+<div class="row"><h2 id="zoneTitle">QQ 空间</h2><button id="checkZone" class="ghost">检查连接</button></div>
+<p>操作的是 Bot 的真实 QQ 空间。只使用当前角色的公开工坊设定，不引用私聊、记忆或本机词条。需接入端支持空间操作。</p><p id="zoneStatus" role="status" class="inset"></p>
+<div class="pick"><label>新说说谁能看<select id="visibility"><option value="64">仅自己可见</option><option value="4">QQ 好友可见</option></select></label><label>每天大约几点发<select id="postHour"></select></label></div>
+<p>选「QQ 好友可见」时，Bot 的好友都可能看到。下方白名单只管主动评论和点赞。首次发布请用无隐私内容，从好友端核对实际范围。</p>
+<label class="check"><input type="checkbox" id="zonePublish">每天让角色发一条说说</label>
+<p id="postWindow" aria-live="polite"></p>
+<label class="check"><input type="checkbox" id="zoneReply">回复自己说说下的新留言</label>
+<p>回评不限制留言者，只处理自己近期非私密说说下的新一级留言。不回复自己、不接龙。</p>
+<hr><h2>好友互动白名单</h2><p>独立于群聊、私聊白名单。只看以下好友的新说说，留空不访问好友空间。最多 20 人。</p>
+<label>好友 QQ 号<input id="zoneAllow" maxlength="500" placeholder="多个号码用逗号隔开" autocomplete="off"></label>
+<div class="row"><label class="check"><input type="checkbox" id="zoneComment">评论白名单好友的说说</label><label class="check"><input type="checkbox" id="zoneLike">给白名单好友点赞</label></div>
+<p>开启后大约每 4–6 分钟查看一次新互动。写说说、回复和评论会将必要正文交给模型并计费，单独点赞不调用模型。受免打扰和「互动设置」的每日自动空间次数限制。切回时确认恢复，不补处理离开期间的互动。</p>
+<div class="row"><button id="saveZone">保存空间设置</button><button class="text danger" id="disableZone">关闭全部自动空间操作</button></div>
+<hr><h2>现在发一条</h2><label>说说正文<textarea id="draft" rows="3" maxlength="1000" placeholder="让当前角色写一条，核对后发布。"></textarea></label>
+<div class="row"><button class="ghost" id="generate">让角色写 · 计费</button><button id="sendZone">确认发到 QQ 空间</button></div>
+</section></fieldset>
+</div>
+<footer>本机数据由此 AstrBot 保管。生成时会将相关内容交给电子羊和模型处理。请勿向他人开放管理面板。</footer>
+</div></div></main>
+<dialog id="drawer" aria-label="本机管理"><button class="text" id="menuClose" aria-label="关闭导航"></button></dialog>
+<dialog id="tour" aria-labelledby="tourTitle">
+<div class="row tourHead"><h2>南方度假企鹅 · 接入引导</h2><button id="tourSkip" class="text">跳过引导</button></div>
+<nav id="tourChapters" aria-label="接入步骤"></nav>
+<div id="tourBody">
+<div id="tourInfo"><small id="tourStep"></small><h2 id="tourTitle" aria-live="polite"></h2>
+<div id="tourText"></div>
+<label id="tourPortBox" hidden>本次示例端口<input id="tourPort" type="number" min="1" max="65535" required value="6199"></label>
+<div id="tourActions"></div><button class="ghost" id="tourRead" hidden>重新读取接入状态</button>
+<p id="tourStatus" role="status"></p></div>
+<div id="tourArt"><div id="tourDemo"></div><button id="tourZoom" class="text" title="放大示意图"><img id="tourImage" alt=""><span>点击放大</span></button></div>
+</div>
+<div class="row tourFoot"><button class="ghost" id="tourBack">上一步</button><button id="tourNext" autofocus>下一步</button></div>
+</dialog>
+<dialog id="tourPhoto"><button class="ghost" id="tourClosePhoto" autofocus>关闭大图</button><img alt=""></dialog>
+<dialog id="decision" aria-labelledby="decisionTitle" aria-describedby="decisionBody">
+<h2 id="decisionTitle">确认操作</h2><p id="decisionBody"></p>
+<div class="row"><button class="ghost" id="decline" autofocus>取消</button><button id="accept">确认</button><button type="button" id="saveCurrent" hidden>保存当前设置</button></div>
+</dialog><script type="module" src="./app.js?v=089g"></script></body></html>
