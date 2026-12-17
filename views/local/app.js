@@ -469,7 +469,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   }
   if(data.guests&&!access.friends&&!access.groups)return say('请填写好友 QQ 号或群号，或取消勾选允许访客。',true);
   const social=Object.fromEntries(Object.keys(state.book.social).map(key=>[key,$(key).type==='checkbox'?$(key).checked:Number($(key).value)]));
-  if(social.shared_recall&&(!social.recall||!social.nearby))return say('多人记忆需要开启读取存档，并设置至少 1 条同群公共发言。',true);
+  if(social.shared_recall&&(!social.recall||!social.nearby))return say('请在「互动设置 → 群友记忆」勾选「读取存档」，并把「同群公共发言」设为 1–12 条。',true);
   const vision={mode:$('visionMode').value,model:$('visionModel').value,recent:Number($('visionRecent').value),edge:Number($('visionEdge').value),prompt:$('visionPrompt').value.trim()};
   if(vision.mode==='separate'&&!vision.model)return say('请选择独立视觉模型。',true);
   const visionOn=social.see_admin||social.see_guest||social.see_group;
@@ -734,12 +734,30 @@ $('ownerZero').onclick=()=>{
   portraitSetup();dirty=true;say('只参考当前消息，未删除近聊。请保存记忆设置。');
 };
 $('ownerAll').onclick=()=>{$('historyCount').value=64;dirty=true;say('将参考本地保留的近聊，最多 64 条。请保存记忆设置。');};
-function syncSharedRecall(){
-  const box=$('shared_recall');
-  box.disabled=!$('recall').checked||Number($('nearby').value)<1;
-  if(box.disabled)box.checked=false;
+function sharedNeeds(){
+  const needs=[];
+  if(!$('recall').checked)needs.push('勾选上方的「读取存档」');
+  if(!$('nearby').validity.valid||Number($('nearby').value)<1)needs.push('把「同群公共发言」设为 1 条');
+  return needs;
 }
-$('recall').addEventListener('change',syncSharedRecall);
+function syncSharedRecall(event){
+  const box=$('shared_recall'),needs=sharedNeeds();
+  // Clearing a number temporarily while typing a replacement is not a final opt-out.
+  if(needs.length&&event?.type!=='input')box.checked=false;
+  $('sharedStatus').textContent=needs.length?
+    `还需${needs.join('，并')}。点击「同时参考」可确认补齐。`:
+    `已勾选「读取存档」，同群公共发言 ${$('nearby').value} 条。${box.checked?'将参考近期发言群友的相关记忆。':'只读当前发言人的存档。'}`;
+}
+$('shared_recall').addEventListener('click',async event=>{
+  const box=event.currentTarget,needs=sharedNeeds();
+  if(!box.checked||!needs.length)return;
+  event.preventDefault();
+  if(!await ask(`要同时参考近期发言群友的记忆，还需：\n${needs.join('\n')}。\n\n其他群友的相关公开备注和已保留卡片可能出现在群回复里。不会自动开启保存存档。保存互动设置后才生效。`,'补齐并勾选','取消'))return;
+  $('recall').checked=true;
+  if(!$('nearby').validity.valid||Number($('nearby').value)<1)$('nearby').value=1;
+  box.checked=true;dirty=true;syncSharedRecall();say('已补齐多人记忆设置，请点击「保存互动设置」。');
+});
+for(const id of ['recall','shared_recall','nearby'])$(id).addEventListener('change',syncSharedRecall);
 $('nearby').addEventListener('input',syncSharedRecall);
 $('visitorZero').onclick=()=>{
   for(const key of ['group_count','guest_count','nearby'])$(key).value=0;

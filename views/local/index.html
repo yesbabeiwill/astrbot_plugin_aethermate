@@ -248,10 +248,11 @@
 </div><div data-pane="visitors"><div class="row"><h2>访客与群友的记忆</h2><div><button class="text" id="visitorZero">只看当前消息</button> <button class="text" id="visitorAll">全部个人近聊</button></div></div>
 <div class="pick social"><label>访客私聊 · 每人 0–64 条<input id="guest_count" type="number" min="0" max="64"></label><label>群友与 Bot · 每人 0–64 条<input id="group_count" type="number" min="0" max="64"></label><label>同群公共发言 · 0–12 条<input id="nearby" type="number" min="0" max="12"></label></div>
 <p>0 表示不读该类近聊。个人近聊默认 16 条，超过 16 条较早部分合并，过长优先保留最近的。公共发言只缓存近 10 分钟的普通文字，每条最多 120 字，可能包含其他群友的发言。请先告知群友。</p>
-<label class="check"><input type="checkbox" id="remember">在本机按群、按人保存与 Bot 的对话和画像</label>
-<label class="check"><input type="checkbox" id="recall">读取本群此人的存档、公开备注与已确认的卡片</label>
-<label class="check"><input type="checkbox" id="shared_recall" aria-describedby="sharedHint">同时参考近期发言群友的记忆</label>
-<p id="sharedHint">需开启读取存档，公共发言至少 1 条。会带上 @Bot 和 Bot 回复，只匹配本群相关公开备注与已保留卡片。群里可能看到这些内容。不多调模型，输入用量可能增加。</p>
+<label class="check"><input type="checkbox" id="remember">保存存档 · 按群和群友在本机记录对话与画像</label>
+<label class="check"><input type="checkbox" id="recall">读取存档 · 参考当前发言人在本群的对话、公开备注和已确认卡片</label>
+<label class="check"><input type="checkbox" id="shared_recall" aria-describedby="sharedStatus sharedHint">同时参考近期发言群友的记忆</label>
+<p id="sharedStatus" role="status"></p>
+<p id="sharedHint">开启后，公共发言也包含 @Bot 和 Bot 的回复。其他群友在本群的相关公开备注和已保留卡片可能出现在回复里。不会额外调用模型，但可能增加输入用量。</p>
 <p>每人最多存 64 条对话、128 张卡片，每角色 500 份画像。记录与读取分开；关掉不会删除。开启记录后会从自述生成待确认卡片，也能「@Bot 灵魂水晶 喜欢喝茶」。到「记忆宫殿 → 用户画像」审核。</p>
 </div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
 <p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。访客和群聊共用回复间隔和每日用量，可在「消息限制」调整。</p>
