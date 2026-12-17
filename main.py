@@ -88,6 +88,8 @@ async def request(path, body=None, token=None):
     headers = {"Authorization": "Bearer " + token} if token else {}
     turn = path in ("local/turn","local/vision-turn")
     stream = turn and body["kind"] != "summary"
+    scoped = turn and not body.get('audience') and body['kind'] in ('chat','initiative','reminder')
+    if scoped:body={**body,'kind':'scoped:'+body['kind']}
     headers["Content-Type"] = "application/json"
     timeout = aiohttp.ClientTimeout(total=600 if turn else 90 if path == "local/sticker-caption" else 25, connect=12)
     async with aiohttp.ClientSession(timeout=timeout) as http:
@@ -101,6 +103,8 @@ async def request(path, body=None, token=None):
                     raise Revoked('授权已取消或被替换，请私聊发送「同行配对」。')
             if path in ('local/vision-turn','local/describe') and response.status == 404:
                 raise Unavailable('电子羊尚未开放新版识图，请先切换为兼容模式。')
+            if scoped and response.status==400:
+                raise Unavailable('服务未接受私聊隐私设置或消息格式，请更新工坊列表并检查上下文。不会改用旧协议。')
             if turn and response.status == 409 and (await response.json()).get('code') == 'qq_preset_unavailable':
                 raise Unavailable('当前预设已不可用，请在本机企鹅面板更新工坊列表，重新选择预设。')
             if path == 'local/sticker-caption' and response.status in (400, 404, 502):
@@ -162,7 +166,7 @@ def fresh():
     return dict(lines=[], palace=palace.defaults(), capture_feelings=False, feelings=[], feeling_status='', knowledge=[], vision=stickers.vision_defaults(), trail=everyday.defaults(), journal=journal.defaults(), echo=journal.echo_defaults(), capture_cards=False, portrait_mode='local', portrait_every=6, portrait_since=0, portrait_status='', social=group_chat.defaults(), zone=qzone.defaults(), signature=qzone.signature_defaults(), poke=False, memory={}, proactive=False, unsaid=False, minutes=60, unanswered_limit=2, unanswered=0, failed=False,
                 guests=False, quiet_start=23, quiet_end=8, nickname='', place='', split=True, bubble_max=4, typing_speed=4, casual_bubbles=True,
                 rules=[], turns=0, stars=[], alarms=[], auto_summary=False, since_summary=0, preview=None,
-                use_memory=True, use_rules=True, history_count=16, summary_every=6,
+                use_memory=True, use_rules=True, use_profile=True, use_warrior=False, familiar_tone=False, history_count=16, summary_every=6,
                 last_task='', stickers=[], gallery=stickers.defaults(), avoid_repeat=True)
 
 
@@ -328,7 +332,7 @@ class Burst:
 def private_memory(book,text,lore):
     memory = memory_text(book['memory']) if book.get('use_memory',True) else ''
     if book.get('use_rules',True):memory += lore
-    if book.get('use_memory',True):
+    if book.get('use_profile',book.get('use_memory',False)):
         snippet,_=crystals.recalled(book,text,16000-size(memory))
         memory+=snippet
     return memory
@@ -349,7 +353,7 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
         # The gateway forbids memory on guest requests. Keep the guide separate
         # from the actual local dialogue; never persist it in user history.
         if not audience:
-            note=everyday.hint(book,datetime.now().astimezone(),kind)
+            note=everyday.hint(book,datetime.now().astimezone(),kind) if book.get('use_memory') else ''
             if size(memory)+size(note)<=16000:memory+=note
         guide='\n'+everyday.REMOTE+'\n'
         if not audience and (kind=='initiative' or (book.get('use_memory') and n)) and size(memory)+size(guide)<=16000:
@@ -362,6 +366,8 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
     body = dict(role=state['role'], model=state['model'], kind=kind, text=text, memory=memory,
                 history=[] if isolated else ([{k:m[k] for k in ('role','content','at')} for m in lines] if kind=='summary' else group_chat.history(lines,n)))
     body['offsetMinutes']=int(datetime.now().astimezone().utcoffset().total_seconds()/60)
+    if not audience and kind in ('chat','initiative','reminder'):
+        body['useWarrior']=not writing and book.get('use_warrior') is True
     if sent_at and kind=='chat':body['sentAt']=sent_at
     if kind=='summary' and book.get('request_feelings'):body['feelings']=True
     if kind=='summary' and 'profileCards' in book:
@@ -512,6 +518,7 @@ class Aethermate(Star):
         options = await request('options', token=state['token'])
         check(options.get('untilRevoked') is True, '电子羊服务仍是旧版，请等长期授权上线后再配对。')
         state.pop('expires',None)
+        state.pop('qqPrivacy',None)
         state.pop('qqFeelings',None)
         state.pop('qqPortrait',None)
         state.update(options)
@@ -523,6 +530,9 @@ class Aethermate(Star):
     async def book(self, state):
         saved=await self.get_kv_data(self.slot(state), {}) or {}
         book={**fresh(), **saved}
+        # Existing roles used the active template before this became optional.
+        if saved and 'use_warrior' not in saved:book['use_warrior']=True
+        if 'use_profile' not in saved:book['use_profile']=book['use_memory']
         if saved.get('capture_cards') and 'portrait_mode' not in saved:book['portrait_mode']='legacy'
         if saved and 'palace' not in saved and saved.get('auto_summary'):book['palace']['cycle']='rounds'
         if 'vision' not in saved and (not state.get('qqVision') or any(saved.get('social',{}).get(k) for k in ('see_admin','see_guest','see_group'))):
@@ -547,7 +557,7 @@ class Aethermate(Star):
             return await self.get_kv_data(journal.address(self.slot(state),row),None)
         now=now or datetime.now().astimezone()
         budget=16000-size(private_memory(book,text,lore))
-        echo=await journal.echo(book,text,crystals.identity(book)['score'],now,load,proactive=proactive,budget=budget)
+        echo=await journal.echo(book,text,crystals.identity(book)['score'] if book['use_profile'] else 0,now,load,proactive=proactive,budget=budget)
         heart=journal.feeling_echo(book,now,'initiative' if proactive else 'chat',text,budget-size(echo.hint))
         if not heart.hint:return echo
         return journal.Echo(echo.hint+heart.hint,(echo.reason if echo.hint else '')+heart.reason,True)
@@ -584,6 +594,17 @@ class Aethermate(Star):
         await self.put_kv_data(self.slot(state), book)
         self.touch()
 
+    async def restart_group_context(self,state,book,group):
+        # A previous reply can repeat a revoked fact to a different group member.
+        book.setdefault('group_after',{})[group]=datetime.now(timezone.utc).isoformat()
+        await self.save_book(state,book)
+        scope=(self.slot(state),group)
+        self.chatter.buffers.pop(scope,None)
+        for key in list(self.visitors):
+            if key[:2]==scope:
+                self.forget_photos(key)
+                del self.visitors[key]
+
     def forget_photos(self,scope):
         for k in list(self.photos):
             if k[0]==scope:del self.photos[k]
@@ -608,7 +629,7 @@ class Aethermate(Star):
         combined=book['capture_cards'] and book['portrait_mode']=='summary'
         known=[]
         if combined and state.get('qqPortrait')==1:
-            known=crystals.previous(book,book['use_memory'])
+            known=crystals.previous(book,book['use_profile'])
             payload['profileCards']=[c['text'] for c in known]
         feelings=book['capture_feelings'] and book['use_memory'] and book['history_count']>0
         if feelings and state.get('qqFeelings')==1:payload['request_feelings']=True
@@ -1093,7 +1114,7 @@ class Aethermate(Star):
                 room=await members.read(group,sender)
                 if not crystals.suggest(room,value,'事实'):return '这条记忆重复、超过 360 字或画像已满。'
                 await members.write(group,sender,room)
-                return '已提交给管理员核对，通过后才会用于本群回复。'
+                return '已提交给管理员核对。审核通过并允许在本群使用后，才会用于本群回复。'
             if ambient:
                 if not policy['chance'] or quiet(book,datetime.now().hour):return
                 gap=policy['gap']*60
@@ -1105,15 +1126,27 @@ class Aethermate(Star):
             count=policy['group_count' if group else 'guest_count']
             live=self.visitors.get(guest,{'lines':[]})['lines']
             archived=await members.read(group,sender) if group and (remember or policy['recall']) else {'lines':[],'note':''}
+            past=archived['lines']
+            after=delivery_book.get('group_after',{}).get(group)
+            if group and after:
+                cutoff=datetime.fromisoformat(after).timestamp()
+                nearby=[row for row in nearby if row[0]>cutoff]
+                past=[m for m in past if m.get('at','')>after]
+                live=[m for m in live if m.get('at','')>after]
             # An archive is consulted only when explicitly allowed. Never leak another speaker's context.
             if group and policy['recall']:
                 query=group_chat.topic(nearby,text) if shared else text
                 if shared:hints=await members.recent_hints(group,sender,nearby,query)
-                snippet,used=crystals.recalled(archived,query)
+                snippet,used=group_chat.speaker_hint(archived,query)
                 note=snippet.lstrip()
-                history=group_chat.recall(archived['lines']+([m for m in live if not archived['lines'] or m['at']>archived['lines'][-1]['at']]),text,count)
+                history=group_chat.recall(past+[m for m in live if not past or m['at']>past[-1]['at']],text,count)
             else:history=live
-            if group:note+=palace.public_note(delivery_book,group,text)
+            if group:
+                if sender==self.owner and delivery_book['familiar_tone'] and delivery_book['turns']:
+                    note+='\n语气可以自然熟悉，不暗示任何关系，不使用群外称呼。'
+                note+=palace.public_note(delivery_book,group,text)
+                history=[m for m in history if not crystals.sensitive(m['content'])]
+
             book=dict(lines=list(live),history_count=count)
         if picture and picture.get('collect') and not audience:
             await self.store_sticker(state,book,picture)
@@ -1206,8 +1239,8 @@ class Aethermate(Star):
             if len(self.visitors) > 64:
                 self.forget_photos(self.visitors.popitem(last=False)[0])
         else:
-            if book['use_memory']:
-                _,used=crystals.recalled(book,text,16000-size(memory_text(book['memory']))-size(extra))
+            if book['use_profile']:
+                _,used=crystals.recalled(book,text,16000-(size(memory_text(book['memory'])) if book['use_memory'] else 0)-size(extra))
                 crystals.reinforce(used,text)
             if book['capture_cards'] and book['portrait_mode'] in ('local','legacy'):
                 for msg in messages:crystals.suggest(book,msg['content'],source=msg)
@@ -1275,7 +1308,7 @@ class Aethermate(Star):
         if state.get('qqPortrait')!=1 or not await self.meter(state,'extra'):
             book['portrait_status']='服务未开放或今日额度用完，已暂停独立反思。'
             await self.save_book(state,book);return
-        try:added=await self.reflect(state,book,rows,book['use_memory'])
+        try:added=await self.reflect(state,book,rows,book['use_profile'])
         except Revoked:raise
         except (Unavailable,ValueError,KeyError,TypeError,aiohttp.ClientError,asyncio.TimeoutError):
             self.notice=book['portrait_status'];return
@@ -1943,7 +1976,7 @@ class Aethermate(Star):
                 check(data.get('scopeStamp') in (None,current['scope']),'另一页面已切换角色或连接，未覆盖。请重新读取当前角色。')
                 check(form in current and data.get('formStamp')==current[form],
                       '这份内容已变化，未覆盖。请先保留草稿，再重新读取。')
-            offline = action in ('feeling_change','feeling_source','feeling_switch','knowledge','undo_summary','history','memory','memory_policy','erase','disable_zone','disable_signature','clear_guests','clear_session','card_import','member_directory','member_read','card_evidence','member_save','member_delete','members_clear','card_keep','card_drop','card_search','card_maintain','identity_save','card_backup','journal_read','journal_drop','journal_star','journal_mute','trail_drop','trail_settings','echo_preview','echo_settings','gallery_page','gallery_delete','gallery_edit','gallery_settings')
+            offline = action in ('feeling_change','feeling_source','feeling_switch','knowledge','undo_summary','history','memory','memory_policy','privacy','erase','disable_zone','disable_signature','clear_guests','clear_session','card_import','member_directory','member_read','card_evidence','member_save','member_delete','members_clear','card_keep','card_drop','card_search','card_maintain','identity_save','card_backup','journal_read','journal_drop','journal_star','journal_mute','trail_drop','trail_settings','echo_preview','echo_settings','gallery_page','gallery_delete','gallery_edit','gallery_settings')
             check(state.get('token') or (offline and state.get('revoked')), '请先私聊配对并连接。')
             check(not self.explicit_pending(), '正在合并消息，请稍后再保存。')
         if action == 'member_directory':
@@ -2023,7 +2056,10 @@ class Aethermate(Star):
         elif action != 'read':
             check(ready, '请先选择角色和模型。')
             if action=='knowledge':
-                book['knowledge']=palace.knowledge(data.get('rows'),self.access_lists()['groups'])
+                updated=palace.knowledge(data.get('rows'),self.access_lists()['groups'])
+                removed={row['group'] for row in book.get('knowledge',[]) if row['mode'] in ('auto','match') and row not in updated}
+                book['knowledge']=updated
+                for group in removed:await self.restart_group_context(state,book,group)
             elif action == 'settings':
                 if 'vision' in data:
                     v=stickers.vision_policy(data['vision'],state.get('models',[]))
@@ -2086,6 +2122,13 @@ class Aethermate(Star):
                     self.visitors.clear()
                 self.notice = ''
                 self.due = None
+            elif action=='privacy':
+                stamps=form_stamps(None)
+                check(data.get('scopeStamp')==stamps['scope'],'角色或连接已变化，请重新读取。')
+                check(data.get('formStamp')==stamps['privacy'],'身份与隐私设置已变化，请重新读取。')
+                for key in ('use_warrior','familiar_tone'):
+                    check(type(data.get(key)) is bool,'请检查身份与隐私设置。')
+                    book[key]=data[key]
             elif action=='personal':
                 book['nickname']=clean(data.get('nickname'),30,True)
                 check(not data.get('place'),'QQ 不再支持线下见面，请刷新面板。')
@@ -2145,6 +2188,8 @@ class Aethermate(Star):
                     check(isinstance(policy,dict) and all(type(policy.get(k)) is bool for k in ('use_memory','use_rules','auto_summary'))
                           and type(policy.get('history_count')) is int and 0<=policy['history_count']<=64
                           and type(policy.get('summary_every')) is int and 2<=policy['summary_every']<=32,'请检查近聊条数和整理间隔。')
+                    check(type(policy.get('use_profile',book['use_profile'])) is bool,'请检查画像设置。')
+                    book['use_profile']=policy.get('use_profile',book['use_profile'])
                     p=book['palace'];cycle=policy.get('cycle',p['cycle']);commit=policy.get('commit',p['commit'])
                     check(cycle in ('window','rounds') and type(commit) is bool)
                     check(not policy['auto_summary'] or policy['history_count'],'请先开启私聊上下文。')
@@ -2240,8 +2285,9 @@ class Aethermate(Star):
                         check(book['social']['remember'] and group in self.access_lists()['groups'],'请先开启该白名单群的群友存档。')
                     count=book['social']['group_count'] if group else book['history_count']
                     check(count>0,'请先开启对应的近聊条数。')
-                    rows=room['lines'][-count:]
-                    added=await self.reflect(state,room,rows,book['social']['recall'] if group else book['use_memory'])
+                    after=book.get('group_after',{}).get(group,'') if group else ''
+                    rows=[m for m in room['lines'][-count:] if not after or m.get('at','')>after]
+                    added=await self.reflect(state,room,rows,False if group else book['use_profile'])
                     if group:
                         await members.write(group,sender,room);self.touch()
                     else:
@@ -2260,14 +2306,20 @@ class Aethermate(Star):
                     check(backup,'备份已更新，请重新读取。')
                     return dict(backup=backup)
                 if action!='member_read':
+                    previous=crystals.permissions(room) if group else set()
                     if action=='card_import':
                         added=crystals.import_cards(room,data.get('cards'))
                     elif action=='card_maintain':crystals.maintain(room)
                     elif action=='identity_save':
                         crystals.set_identity(room,data)
                         room['note']=clean(data.get('note',''),600,True)
-                    else:crystals.modify(room,data)
+                        if group:
+                            room.update(share_alias=data.get('share_alias') is True,share_note=data.get('share_note') is True)
+                            check(not room['share_alias'] or not crystals.sensitive(room['identity']['alias']),'群内称呼疑似含隐私。')
+                            check(not room['share_note'] or not crystals.sensitive(room['note']),'群内备注疑似含隐私。')
+                    else:crystals.modify(room,data,bool(group))
                     if group:
+                        if previous-crystals.permissions(room):await self.restart_group_context(state,book,group)
                         await members.write(group,sender,room)
                         self.touch()
                     else:await self.save_book(state,book)
@@ -2282,9 +2334,11 @@ class Aethermate(Star):
                     self.chatter.buffers.clear();self.chatter.decisions.clear()
                 else:
                     room=await members.read(group,sender)
+                    if action=='member_delete' or room.get('share_note'):await self.restart_group_context(state,book,group)
                     if action=='member_save':
                         check(group in qq_ids(self.config.get('groups','')),'请先把群号加入白名单。')
                         room['note']=clean(data.get('note'),600,True)
+                        room['share_note']=False
                         await members.write(group,sender,room)
                     else:
                         await members.forget(group,sender)
@@ -2388,7 +2442,7 @@ class Aethermate(Star):
             else:
                 raise Unavailable('本机操作不存在。')
             await self.save_book(state,book)
-        public = {k:state.get(k) for k in ('qqFeelings','qqPortrait','qqVision','role','model','roles','models','presets','workshopPreset','role_presets','enabled','untilRevoked','revoked','merge','guest_cooldown')}
+        public = {k:state.get(k) for k in ('qqPrivacy','qqFeelings','qqPortrait','qqVision','role','model','roles','models','presets','workshopPreset','role_presets','enabled','untilRevoked','revoked','merge','guest_cooldown')}
         public['debounce']=debounce_options(state.get('debounce'))
         public['role_models']={key:item['model'] for key,item in state.get('role_options',{}).items()}
         if ready:public['role_models'][state['role']]=state['model']

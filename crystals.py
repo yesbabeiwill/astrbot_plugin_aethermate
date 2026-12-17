@@ -4,6 +4,7 @@ from datetime import datetime
 import hashlib
 import re
 import secrets
+import unicodedata
 import time
 from .local_tools import check, clean, size
 
@@ -104,6 +105,31 @@ def evidence(room, data):
     return [dict(content=index[key]['content'],at=index[key]['at']) if key in index else None for key in card.get('evidence',[])]
 
 
+def sensitive(text):
+    value=unicodedata.normalize('NFKC',text)
+    compact=re.sub(r'[\s().+\-\u200b-\u200f\ufeff]','',value)
+    return bool(PRIVATE.search(value) or PRIVATE.search(compact) or re.search(
+        r'联系方式|手机号|联系电话|银行卡|住址|门牌|收货地址|家庭地址|微信号|私聊记录|私设|真实姓名|学校地址|工号|学号|QQ号|[^\s]{2,}(?:路|街|巷)\d+号',compact,re.I))
+
+
+def public_profile(room):
+    # Only data explicitly approved for this particular member in this group.
+    identity=room.get('identity',{})
+    alias=identity.get('alias','') if room.get('share_alias') is True else ''
+    note=room.get('note','') if room.get('share_note') is True else ''
+    return dict(identity=dict(alias='' if sensitive(alias) else alias),note='' if sensitive(note) else note,
+                cards=[c for c in room.get('cards',[]) if c.get('group_visible') is True
+                       and c.get('pending') is False and c.get('kind') in CATEGORIES and not sensitive(c['text'])])
+
+
+def permissions(room):
+    public=public_profile(room)
+    allowed={(c['id'],c['text']) for c in public['cards']}
+    if public['identity']['alias']:allowed.add(('alias',public['identity']['alias']))
+    if public['note']:allowed.add(('note',public['note']))
+    return allowed
+
+
 def rank(room, query, now=None):
     now=now or time.time()
     def score(c):
@@ -133,7 +159,7 @@ def reinforce(cards, query):
             if not card['pinned']:card.update(power=min(100,strength(card,now)+3),touched=now)
 
 
-def modify(room,data):
+def modify(room,data,group=False):
     cards=room.setdefault('cards',[])
     card=find_card(room,data)
     if data['action']=='card_drop':
@@ -143,6 +169,8 @@ def modify(room,data):
     check(len(tags)<=10 and all(size(t)<=20 for t in tags),'最多 10 个标签，每个不超过 20 字。')
     check(type(data.get('power')) is int and 1<=data['power']<=100,'强度请填 1–100。')
     text=clean(data.get('text'),360)
+    share=bool(group and data.get('group_visible') is True)
+    check(not share or not sensitive(text),'这条卡片疑似含隐私，请删去敏感内容或取消群内公开。')
     targets=card.get('targets',[])
     if targets:
         check(data.get('decision') in ('keep_both','replace'),'请选择另存或替换旧记忆。')
@@ -151,7 +179,7 @@ def modify(room,data):
             check(len(old)==len(targets),'原记忆已更改、置顶或删除，不能替换。可另存为新卡。')
             for c in old:cards.remove(c)
         card.pop('targets')
-    card.update(text=text,tags=tags or [card['kind']],pending=False,
+    card.update(text=text,group_visible=share,tags=tags or [card['kind']],pending=False,
                 touched=int(time.time()),power=data['power'],pinned=data.get('pinned') is True)
 
 
@@ -199,7 +227,8 @@ def view(room):
         c['changes']=[old.get(k) for k in c.pop('targets',[])]
         cards.append(c)
     cards.sort(key=lambda c:(c['pending'],c['pinned'],c['strength'],c['created']),reverse=True)
-    return dict(qqName=room.get('qq_name',''),exchanges=room.get('lines',[])[-12:],identity=identity(room),last=room['lines'][-1]['at'] if room.get('lines') else None,cards=cards,counts=dict(Counter(c['kind'] for c in cards if not c['pending'])),
+    return dict(share_alias=room.get('share_alias') is True,share_note=room.get('share_note') is True,
+                qqName=room.get('qq_name',''),exchanges=room.get('lines',[])[-12:],identity=identity(room),last=room['lines'][-1]['at'] if room.get('lines') else None,cards=cards,counts=dict(Counter(c['kind'] for c in cards if not c['pending'])),
                 note=room.get('note',''),lines=len(room.get('lines',[])),maintained=room.get('maintained',0),
                 backups=[dict(at=b['at'],count=len(b['cards'])) for b in room.get('backups',[])])
 

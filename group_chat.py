@@ -87,7 +87,18 @@ def topic(nearby, text):
     return '\n'.join([line for _,who,line in nearby if who is not None]+[text])
 
 
+def speaker_hint(room,query):
+    safe=crystals.public_profile(room)
+    facts=crystals.rank(safe,query)
+    fields=[]
+    if safe['identity']['alias']:fields.append('本群称呼：'+safe['identity']['alias'])
+    if safe['note']:fields.append('本群备注：'+safe['note'])
+    fields.extend(c['kind']+'：'+c['text'] for c in facts)
+    return '；'.join(fields),facts
+
+
 def public_hint(room, query):
+    room=crystals.public_profile(room)
     query=query.casefold()
     words=set(re.findall(r'(?=(\w{2}))',query))-COMMON
     themes=[t.split() for t in TOPICS if any(w in query for w in t.split())]
@@ -121,6 +132,7 @@ def context(nearby, sender, note, question, hints=None):
     labels={sender:'当前发言人'}
     rows=[]
     for stamp,who,text in nearby:
+        if crystals.sensitive(text):continue
         label='你之前的回复' if who is None else labels.setdefault(who,f'群友{len(labels)}')
         rows.append([datetime.fromtimestamp(stamp).astimezone().strftime('%Y-%m-%d %H:%M %z'),label,text])
     if not rows and not note:return question

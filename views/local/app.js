@@ -41,7 +41,7 @@ function currentSaveButton(){
     const textChanged=previewLoaded||Object.keys(fields).some(k=>$(k).value!==(state.book.memory[k]||''));
     return $(textChanged?'saveMemory':'savePolicy');
   }
-  const id={life:'settings',personal:'savePersonal',trail:'saveTrail',history:'saveHistory',gallery:'saveGallery',space:'saveZone',profile:'saveSign'}[tab];
+  const id={life:'settings',personal:'savePersonal',privacy:'savePrivacy',trail:'saveTrail',history:'saveHistory',gallery:'saveGallery',space:'saveZone',profile:'saveSign'}[tab];
   return id?$(id):null;
 }
 async function discard(leaving=false){
@@ -354,6 +354,8 @@ function render(result){
   presetOptions(s);
   $('historyCount').value=b.history_count;$('summaryEvery').value=b.summary_every;
   $('useMemory').checked=b.use_memory;$('useRules').checked=b.use_rules;$('memoryAuto').checked=b.auto_summary;
+  $('useProfile').checked=b.use_profile;$('useWarrior').checked=b.use_warrior;$('privacyRole').textContent=roleName()+' · 随角色保存';
+  $('familiarTone').checked=b.familiar_tone;$('privacyVersion').hidden=s.qqPrivacy===1;
   renderPalace(b,result.archive);renderVision(s,b.vision);renderKnowledge();
   $('windowHint').textContent=(b.history_count?`回复时最多参考 ${b.history_count} 条。`:'已关闭近聊参考。')+'可在「记忆宫殿」调整。';
   $('expires').textContent=s.untilRevoked?'长期授权 · 不用每天登录。要取消，请到电子羊工坊 → 南方度假企鹅。':'旧版连接请重新配对一次，确认长期授权。';
@@ -481,7 +483,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
     if(shorter)warnings.push(guest_cooldown?`访客和群聊回复间隔缩短至 ${guest_cooldown} 秒。`:'访客和群聊不再设回复间隔，可能增加消费。');
     if(data.unsaid)warnings.push('未说出口的话：放弃第二次主动联系时不生成草稿。你回来时，下一次普通私聊可能给模型附上一句短提示。');
     if(social.remember)warnings.push('与 Bot 对话的群友 QQ 号、近聊和画像会保存在本机。');
-    if(social.shared_recall)warnings.push('多人记忆：将包含 @Bot 和 Bot 回复，其他发言者在本群的相关备注、称呼和已保留卡片可能出现在群里。不另调模型，可能增加输入用量。');
+    if(social.shared_recall)warnings.push('多人记忆：将包含 @Bot 和 Bot 回复，其他发言者在本群的已公开的备注、称呼和卡片可能出现在群里。不另调模型，可能增加输入用量。');
     if(social.nearby||social.recall||social.chance)warnings.push('所选群聊内容会交给模型，回复在群内可见。请先告知群友。');
     if(data.auto_summary&&!state.book.auto_summary)warnings.push($('summaryInterval').textContent+'，单独计费。');
     if(visionOn)warnings.push('仅所选范围的压缩图会交给电子羊及模型。'+$('visionInfo').textContent+(social.see_reply?'包括引用消息中的图片，可能来自其他人。':''));
@@ -639,6 +641,7 @@ async function saveMemory(settingsOnly){
   if(!$('profilePanel').hidden&&(identityDirty||!canFilter()))return say('请先保存画像修改。',true);
   if(!['historyCount','summaryEvery'].every(id=>$(id).value!==''&&$(id).reportValidity()))return say('近聊条数填 0–64，整理间隔填 2–32。',true);
   const policy={cycle:$('cycle').value,commit:$('commit').value==='apply',capture_cards:$('captureCards').checked,history_count:Number($('historyCount').value),summary_every:Number($('summaryEvery').value),use_memory:$('useMemory').checked,use_rules:$('useRules').checked,auto_summary:$('memoryAuto').checked};
+  policy.use_profile=$('useProfile').checked;
   policy.portrait_mode=$('portraitMode').value;
   policy.portrait_every=Number($('portraitEvery').value);
   if(policy.portrait_mode!=='independent'||!policy.capture_cards)policy.portrait_every=state.book.portrait_every||6;
@@ -657,7 +660,7 @@ async function saveMemory(settingsOnly){
   if(portraitConfirmed&&!await ask((policy.portrait_mode==='independent'?
     `每 ${policy.portrait_every} 轮额外付费调用 1 次，从近聊窗口中仅提交新发言。独立于自动整理，共用每日额外额度。`:
     '与摘要共用同一次模型请求，不增加请求次数，输出更多词条会增加用量。')+
-    '使用当前角色的模型。启用灵魂水晶时附上已保留的画像作对照。新卡需审核，不自动替换旧卡。','同意并保存'))return;
+    '使用当前角色的模型。启用 QQ 画像时附上已保留的画像作对照。新卡需审核，不自动替换旧卡。','同意并保存'))return;
   return act(settingsOnly?'memory_policy':'memory',{policy,confirmed,portraitConfirmed,...(settingsOnly?{}:{memory,applyPreview:previewLoaded})});
 }
 $('savePolicy').onclick=()=>saveMemory(true);
@@ -728,10 +731,16 @@ $('sendZone').onclick=async()=>{
   const text=$('draft').value.trim();if(!text)return say('请先填写说说正文。',true);
   if(await ask('将通过 Bot 发到真实 QQ 空间（'+$('visibility').selectedOptions[0].text+'）：\n\n'+text))act('zone_publish',{role:state.settings.role,text,visibility:state.book.zone.visibility,confirmed:true});
 };
+$('savePrivacy').onclick=()=>act('privacy',{use_warrior:$('useWarrior').checked,familiar_tone:$('familiarTone').checked});
+$('groupPermissions').onclick=async()=>{
+  if(!await navigate('memory'))return;
+  if(selectedPane.memory==='people'&&detailOpen)$('peopleBack').click();
+  else choosePane('memory','people');
+};
 $('ownerZero').onclick=()=>{
   $('historyCount').value=0;
-  for(const key of ['useRules','useMemory','memoryAuto','captureCards'])$(key).checked=false;
-  portraitSetup();dirty=true;say('只参考当前消息，未删除近聊。请保存记忆设置。');
+  for(const key of ['useRules','useMemory','useProfile','memoryAuto','captureCards'])$(key).checked=false;
+  portraitSetup();dirty=true;say('将暂停近聊、记忆、画像和关键词规则，不改变身份设置。请保存记忆设置。');
 };
 $('ownerAll').onclick=()=>{$('historyCount').value=64;dirty=true;say('将参考本地保留的近聊，最多 64 条。请保存记忆设置。');};
 function sharedNeeds(){
@@ -752,7 +761,7 @@ $('shared_recall').addEventListener('click',async event=>{
   const box=event.currentTarget,needs=sharedNeeds();
   if(!box.checked||!needs.length)return;
   event.preventDefault();
-  if(!await ask(`要同时参考近期发言群友的记忆，还需：\n${needs.join('\n')}。\n\n其他群友的相关公开备注和已保留卡片可能出现在群回复里。不会自动开启保存存档。保存互动设置后才生效。`,'补齐并勾选','取消'))return;
+  if(!await ask(`要同时参考近期发言群友的记忆，还需：\n${needs.join('\n')}。\n\n其他群友的相关公开备注和允许本群提及的卡片可能出现在群回复里。不会自动开启保存存档。保存互动设置后才生效。`,'补齐并勾选','取消'))return;
   $('recall').checked=true;
   if(!$('nearby').validity.valid||Number($('nearby').value)<1)$('nearby').value=1;
   box.checked=true;dirty=true;syncSharedRecall();say('已补齐多人记忆设置，请点击「保存互动设置」。');
@@ -975,6 +984,7 @@ function drawCards(){
     timestamp.append(make('span',date.toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'})));
     const read=make('div','','cardText'),body=make('span',c.text,'summaryText'),edit=make('button','编辑','text editLink');
     read.append(body);
+    read.append(make('span',c.pending?'待确认':profileKey?(c.group_visible?'本群可提及':'仅本机'):'仅管理员私聊','hitReason'));
     if(probe){
       const hits=c.tags.filter(t=>q.includes(t.toLowerCase()));
       read.append(make('span',hits.length?'命中：'+hits.join('、'):'按置顶、强度及日期选入','hitReason'));
@@ -983,24 +993,26 @@ function drawCards(){
     const text=make('textarea'),tags=make('input'),power=make('input'),pin=make('input');
     text.rows=2;text.maxLength=360;text.value=c.text;text.setAttribute('aria-label','记忆内容');
     tags.value=c.tags.join('，');tags.maxLength=160;power.type='number';power.min=1;power.max=100;power.value=c.pinned?c.power:c.strength;
+    const share=make('input');share.type='checkbox';share.checked=!!profileKey&&c.group_visible===true&&!c.pending;
     pin.type='checkbox';pin.checked=c.pinned;
     for(const [title,field,cls] of [['标签',tags,''],['强度',power,'power'],['置顶',pin,'check']]){
       const label=make('label',title,cls);label.append(field);inputs.append(label);
     }
     const keep=make('button',c.pending?'保留':'保存修改'),drop=make('button',c.pending?'丢弃':'删除','text danger'),undo=make('button','撤销编辑','text');
     undo.hidden=true;
-    item.oninput=e=>{e.stopPropagation();item.dataset.edited='1';undo.hidden=false;dirty=true;};
-    undo.onclick=()=>{text.value=c.text;tags.value=c.tags.join('，');power.value=c.pinned?c.power:c.strength;pin.checked=c.pinned;delete item.dataset.edited;undo.hidden=true;dirty=!!$('cards').querySelector('[data-edited]')||otherDirty||identityDirty||knowledgeDirty;};
+    item.oninput=e=>{e.stopPropagation();if(e.target===text)share.checked=false;item.dataset.edited='1';undo.hidden=false;dirty=true;};
+    undo.onclick=()=>{text.value=c.text;tags.value=c.tags.join('，');power.value=c.pinned?c.power:c.strength;pin.checked=c.pinned;share.checked=!!profileKey&&c.group_visible===true&&!c.pending;delete item.dataset.edited;undo.hidden=true;dirty=!!$('cards').querySelector('[data-edited]')||otherDirty||identityDirty||knowledgeDirty;};
     const ready=()=>{if(knowledgeDirty||otherDirty||identityDirty||[...$('cards').querySelectorAll('[data-edited]')].some(x=>x!==item)){say('请先处理其他未保存的修改。',true);return false;}return true;};
     const conflict=!!c.changes?.length;
     const saveCard=async decision=>{
       if(!ready())return;
       if(decision==='replace'&&!await ask(`确认用这条新记忆替换 ${c.changes.length} 条旧记忆？旧卡将从当前画像移除。`,'确认替换'))return;
-      await act('card_keep',{...targetProfile(),id:c.id,text:text.value,tags:tags.value,power:Number(power.value),pinned:pin.checked,decision},r=>{dirty=false;applyProfile(r);say(decision==='replace'?'已替换旧记忆。':'已保留在当前画像。');});
+      await act('card_keep',{...targetProfile(),id:c.id,text:text.value,tags:tags.value,power:Number(power.value),pinned:pin.checked,group_visible:share.checked,decision},r=>{dirty=false;applyProfile(r);say(decision==='replace'?'已替换旧记忆。':'已保留在当前画像。');});
     };
     keep.onclick=()=>saveCard('keep_both');
     drop.onclick=async()=>{if(ready()&&await ask('从此画像移除这条记忆？已有本机备份不变。'))act('card_drop',{...targetProfile(),id:c.id},r=>{dirty=false;applyProfile(r);});};
     const editor=make('div','','cardEditor');editor.append(text,inputs);editor.hidden=true;bar.classList.add('cardActions');head.classList.add('cardHead');
+    if(profileKey){const label=make('label','','check');label.append(share,'允许在本群提及这条记忆');editor.append(label);}
     if(c.origin||c.recalled_at||conflict)editor.prepend(cardOrigin(c));
     if(conflict){
       keep.textContent='两条都留';if(c.changes.length>1||c.changes.includes(null))keep.textContent='另存新卡';
@@ -1459,6 +1471,7 @@ function showPortrait(){
 }
 function showIdentity(){
   const p=profile.identity;
+  $('groupPrivacy').hidden=!profileKey;$('shareAlias').checked=!!profile.share_alias;$('shareNote').checked=!!profile.share_note;
   $('personAlias').value=p.alias;$('personRelation').value=p.relation;$('personAuto').checked=p.auto;
   $('personScore').value=p.score;updateScore();
   $('acquaintance').textContent=`已聊 ${p.turns} 轮`+(profile.last?' · 最近 '+new Date(profile.last).toLocaleString('zh-CN',{hour12:false}):'');
@@ -1470,10 +1483,15 @@ function updateScore(){
   if(auto)$('personScore').value=profile.identity.estimate;
   $('personScoreLabel').textContent=$('personScore').value+' / 100 · '+['初识','相识','熟悉','熟稔','相知'][Math.min(4,Math.floor(Number($('personScore').value)/20))];
 }
-$('identityBox').oninput=e=>{e.stopPropagation();dirty=identityDirty=true;updateScore();};
+$('identityBox').oninput=e=>{
+  e.stopPropagation();dirty=identityDirty=true;
+  if(e.target===$('personAlias'))$('shareAlias').checked=false;
+  if(e.target===$('groupNote'))$('shareNote').checked=false;
+  updateScore();
+};
 $('saveIdentity').onclick=()=>{
   if(knowledgeDirty||otherDirty||!canFilter())return say('请先处理其他修改。',true);
-  return act('identity_save',{...targetProfile(),note:$('groupNote').value,alias:$('personAlias').value,relation:$('personRelation').value,auto:$('personAuto').checked,score:Number($('personScore').value)},r=>{
+  return act('identity_save',{...targetProfile(),share_alias:$('shareAlias').checked,share_note:$('shareNote').checked,note:$('groupNote').value,alias:$('personAlias').value,relation:$('personRelation').value,auto:$('personAuto').checked,score:Number($('personScore').value)},r=>{
     dirty=identityDirty=false;applyProfile(r);say('已保存这位发言人的相识记录。');
   });
 };
@@ -1582,7 +1600,7 @@ function renderPalace(b,a){
   }));
   $('archiveBar').max=b.history_count||1;$('archiveBar').value=a.recent;
   $('arcCount').textContent=`${a.recent} / ${b.history_count} 条近聊`;
-  $('arcDetail').textContent=[b.use_memory&&Object.values(b.memory).some(Boolean)?'已保存的长期记忆':'',a.recent?`最多 ${a.recent} 条原文`:'','你的新消息'].filter(Boolean).join('　＋　');
+  $('arcDetail').textContent=[b.use_profile?'QQ 画像':'',b.use_warrior?'当前光战模板':'',b.use_rules&&b.rules.length?'本机词条':'',b.use_memory&&Object.values(b.memory).some(Boolean)?'已保存的长期记忆':'',a.recent?`最多 ${a.recent} 条原文`:'','你的新消息'].filter(Boolean).join('　＋　');
   $('arcWarning').textContent=[p.evicted?`有 ${p.evicted} 条未整理原文已超出本机上限。`:'',p.paused?'自动整理已暂停。可手动补整理，或关闭后重新启用。':'',b.last_task&&b.last_task.includes('整理')?b.last_task:''].filter(Boolean).join(' ');
   $('undoArchive').hidden=!a.undo;
   $('summary').textContent=`${a.unfinished?'重新':'补'}整理 ${a.eligible} 条 · ${a.eligible?1:0} 次调用`;

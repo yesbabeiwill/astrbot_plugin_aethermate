@@ -7,7 +7,7 @@
 <div class="railGroup"><span>同行日常</span>
 <button data-tab="trail">生活轨迹</button><button data-tab="journal">日记与梦境</button><button data-tab="keeps">约定与珍藏</button></div>
 <div class="railGroup"><span>相识与记忆</span>
-<button data-tab="personal">角色档案</button><button data-tab="history">近聊编辑</button><button data-tab="memory">记忆宫殿</button></div>
+<button data-tab="personal">角色档案</button><button data-tab="history">近聊编辑</button><button data-tab="memory">记忆宫殿</button><button data-tab="privacy">身份与隐私</button></div>
 <div class="railGroup"><span>线上互动</span>
 <button data-tab="life">互动设置</button><button data-tab="gallery">表情包</button><button data-tab="space">QQ 空间</button><button data-tab="profile">个性签名</button></div>
 <div class="railGroup"><span>我的企鹅</span><button data-tab="hub">连接与角色</button></div>
@@ -103,9 +103,9 @@
 <div class="inset arc"><div class="row"><h3>下次私聊会读什么</h3><span id="arcCount" class="tag"></span></div><progress id="archiveBar" max="24" value="0"></progress>
 <p id="arcDetail"></p><p id="arcWarning"></p><button class="text" id="undoArchive" hidden>撤销上次归档</button></div>
 <div class="inset" id="memoryPolicy">
-<div class="row"><h3>管理员私聊</h3><div><button class="text" id="ownerZero">只看当前消息</button> <button class="text" id="ownerAll">全部近聊</button></div></div>
+<div class="row"><h3>管理员私聊</h3><div><button class="text" id="ownerZero">暂停近聊与记忆</button> <button class="text" id="ownerAll">全部近聊</button></div></div>
 <div class="pick"><label>私聊参考最近几条消息<input type="number" id="historyCount" min="0" max="64" step="1"></label><label>自定间隔 · 轮<input type="number" id="summaryEvery" min="2" max="32" step="1"></label></div>
-<div class="row"><label class="check"><input type="checkbox" id="useMemory">回复时读取灵魂水晶</label><label class="check"><input type="checkbox" id="useRules">使用角色档案里的本机词条</label></div>
+<div class="row"><label class="check"><input type="checkbox" id="useMemory">回复时读取灵魂水晶</label><label class="check"><input type="checkbox" id="useProfile">读取 QQ 画像与相识记录</label><label class="check"><input type="checkbox" id="useRules">使用角色档案里的本机词条</label></div>
 <div class="pick"><label>自动整理时机<select id="cycle"><option value="window">私聊条数已满</option><option value="rounds">按自定轮数</option></select></label>
 <label>整理后<select id="commit"><option value="draft">先让我核对草稿</option><option value="apply">自动启用新摘要</option></select></label></div>
 <label class="check"><input type="checkbox" id="memoryAuto">开启自动整理 · 单独计费</label>
@@ -130,7 +130,7 @@
 <div class="pick"><label>称呼<input id="personAlias" maxlength="30" placeholder="例如：小橘"></label><label>关系<input id="personRelation" maxlength="120" placeholder="例如：一起打本的队友"></label></div>
 <div class="row"><label class="check"><input type="checkbox" id="personAuto">随互动自动变化</label><label>熟悉度 · <output id="personScoreLabel"></output><input id="personScore" type="range" min="0" max="100"></label></div>
 <p>熟悉度由互动和记忆估算，不代表好感。群友资料可能用于本群回复。</p>
-<label>备注 · 只写适合在当前会话提及的内容<textarea rows="2" maxlength="600" id="groupNote"></textarea></label><button id="saveIdentity">保存相识记录</button></div>
+<label>备注<textarea rows="2" maxlength="600" id="groupNote"></textarea></label><div id="groupPrivacy" hidden><div class="row"><label class="check"><input type="checkbox" id="shareAlias">本群可用这个称呼</label><label class="check"><input type="checkbox" id="shareNote">本群可提及备注</label></div><p>关系只留本机。群内公开内容可能被所有群友看到。</p></div><button id="saveIdentity">保存相识记录</button></div>
 <details><summary>近期互动 · 最多 12 条</summary><div id="recentExchanges"></div></details>
 <div id="groupNoteBox" hidden><div class="row"><button class="text danger" id="forgetMember">清除这位群友的画像和近聊</button></div></div>
 </details><div id="profileGroups"></div></div><div data-pane="browse tags"><div class="cardFilters">
@@ -204,6 +204,17 @@
 <div id="dayBooks"></div>
 <div class="row trailFoot"><span id="trailInfo"></span><span id="trailCount"></span></div>
 </section>
+<section id="privacy" hidden>
+<div class="row"><h2>身份与隐私</h2><span class="tag" id="privacyRole"></span></div>
+<div class="inset"><h3>管理员私聊</h3>
+<label class="check"><input type="checkbox" id="useWarrior">融入工坊光之战士模板</label>
+<p>开启后，角色会参考工坊当前启用的姓名和设定。关闭后，已有的聊天、画像和记忆仍会保留。</p>
+<p id="privacyVersion" hidden>请更新工坊列表确认服务版本。旧服务不支持此设置，新版私聊会暂停。</p></div>
+<div class="inset"><h3>群聊</h3>
+<label class="check"><input type="checkbox" id="familiarTone">在群聊中保留熟悉感</label>
+<p>你在群里发言时，聊过天的角色可以用熟悉的语气回应。群聊不读取你的模板、私人称呼和私聊记忆。</p>
+<button class="text" id="groupPermissions">管理群友公开资料</button></div>
+<button id="savePrivacy">保存身份与隐私</button></section>
 <section id="personal" hidden>
 <div class="row"><h2>同行者的小档案</h2><button id="savePersonal">保存档案</button></div>
 <label>本机备注<input id="nickname" maxlength="30" placeholder="仅自己可见"></label>
@@ -249,10 +260,10 @@
 <div class="pick social"><label>访客私聊 · 每人 0–64 条<input id="guest_count" type="number" min="0" max="64"></label><label>群友与 Bot · 每人 0–64 条<input id="group_count" type="number" min="0" max="64"></label><label>同群公共发言 · 0–12 条<input id="nearby" type="number" min="0" max="12"></label></div>
 <p>0 表示不读该类近聊。个人近聊默认 16 条，超过 16 条较早部分合并，过长优先保留最近的。公共发言只缓存近 10 分钟的普通文字，每条最多 120 字，可能包含其他群友的发言。请先告知群友。</p>
 <label class="check"><input type="checkbox" id="remember">保存存档 · 按群和群友在本机记录对话与画像</label>
-<label class="check"><input type="checkbox" id="recall">读取存档 · 参考当前发言人在本群的对话、公开备注和已确认卡片</label>
+<label class="check"><input type="checkbox" id="recall">读取存档 · 参考当前发言人在本群的对话、公开备注和允许本群提及的卡片</label>
 <label class="check"><input type="checkbox" id="shared_recall" aria-describedby="sharedStatus sharedHint">同时参考近期发言群友的记忆</label>
 <p id="sharedStatus" role="status"></p>
-<p id="sharedHint">开启后，公共发言也包含 @Bot 和 Bot 的回复。其他群友在本群的相关公开备注和已保留卡片可能出现在回复里。不会额外调用模型，但可能增加输入用量。</p>
+<p id="sharedHint">开启后，公共发言也包含 @Bot 和 Bot 的回复。其他群友在本群的相关公开备注和允许本群提及的卡片可能出现在回复里。不会额外调用模型，但可能增加输入用量。</p>
 <p>每人最多存 64 条对话、128 张卡片，每角色 500 份画像。记录与读取分开；关掉不会删除。开启记录后会从自述生成待确认卡片，也能「@Bot 灵魂水晶 喜欢喝茶」。到「记忆宫殿 → 用户画像」审核。</p>
 </div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
 <p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。访客和群聊共用回复间隔和每日用量，可在「消息限制」调整。</p>
@@ -354,4 +365,4 @@
 <dialog id="decision" aria-labelledby="decisionTitle" aria-describedby="decisionBody">
 <h2 id="decisionTitle">确认操作</h2><p id="decisionBody"></p>
 <div class="row"><button class="ghost" id="decline" autofocus>取消</button><button id="accept">确认</button><button type="button" id="saveCurrent" hidden>保存当前设置</button></div>
-</dialog><script type="module" src="./app.js?v=089g"></script></body></html>
+</dialog><script type="module" src="./app.js?v=0813"></script></body></html>

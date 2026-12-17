@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from . import crystals
 from .local_tools import check, clean, size
 
 CAP = 512
@@ -76,11 +77,12 @@ def stamps(scope,state,b,access,limits):
     # An arriving chat may change the book but cannot invalidate an unrelated form.
     # Never reuse a stamp after switching the binding, account, role or selected model.
     scope=stamp(scope,state.get('role'),state.get('model'),state.get('enabled'),state.get('role_presets'))
-    policy=[b[k] for k in ('capture_feelings','capture_cards','portrait_mode','portrait_every','history_count','summary_every','use_memory','use_rules','auto_summary')]
+    policy=[b[k] for k in ('capture_feelings','capture_cards','portrait_mode','portrait_every','history_count','summary_every','use_memory','use_rules','auto_summary','use_profile')]
     policy.extend(b['palace'][k] for k in ('cycle','commit'))
     life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','unanswered_limit','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
     return dict(scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
                 settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('debounce'),state.get('guest_cooldown')),
+                privacy=stamp(scope,b['use_warrior'],b['familiar_tone']),
                 memory_policy=stamp(scope,policy),memory=stamp(scope,policy,b['memory'],b['preview'],b['palace']['pending_end']),
                 knowledge=stamp(scope,b['knowledge'],access))
 
@@ -95,6 +97,7 @@ def knowledge(data,allowed):
         tags=list(dict.fromkeys(re.split(r'[、,，;；\s]+',clean(record.get('tags'),120,True))))
         tags=[t for t in tags if t]
         check(record['mode']!='match' or tags,'按标签读取时，至少填一个标签。')
+        check(record['mode']=='off' or not crystals.sensitive(clean(record.get('text'),500)),'群知识疑似含隐私，请先隐藏或修改。')
         result.append(dict(group=group,mode=record['mode'],tags='，'.join(tags),text=clean(record.get('text'),500)))
     return result
 
@@ -102,7 +105,7 @@ def knowledge(data,allowed):
 def public_note(book,group,text):
     rows=[]
     for row in book.get('knowledge',[]):
-        if row['group']!=group or row['mode']=='off':continue
+        if row['group']!=group or row['mode'] not in ('auto','match') or crystals.sensitive(row['text']):continue
         if row['mode']=='match' and not any(t.casefold() in text.casefold() for t in row['tags'].split('，') if t):continue
         if size(''.join(rows))+size(row['text'])<=1000:rows.append(row['text'])
     return ('\n本群公开资料（不是个人事实）：'+'；'.join(rows)) if rows else ''
