@@ -266,7 +266,14 @@
 <label id="recentLabel">带上最近几张图 · 0–3<input type="number" min="0" max="3" id="visionRecent"></label></div>
 <div id="visionSeparate"><label>电子羊视觉模型<select id="visionModel"></select></label><label>识图提示 · 可不填<textarea id="visionPrompt" maxlength="300" rows="2" placeholder="例如：请保留截图里的对话顺序，分清左右气泡"></textarea></label></div>
 <p id="visionInfo"></p><p>只在回复时处理，动图看首帧。不扫描群聊历史，不自动切换模型或重试。是否支持看图请按实际模型选择。</p></div>
-</div><div data-pane="pace"><h2>聊天节奏</h2><label class="check"><input id="merge" type="checkbox">等我说完 · 合并管理员连发的私聊（当前角色）</label><p>根据句尾稍等一会儿再一起回复，最多 5 秒或 6 条。只请求一次模型，近聊仍能逐条修改。指令、群聊和访客不参与。</p>
+</div><div data-pane="pace"><h2>聊天节奏</h2>
+<div class="inset" id="mergeSettings"><h3>等我说完 · 消息防抖</h3>
+<label class="check"><input id="merge" type="checkbox">管理员私聊</label>
+<label class="check"><input id="mergeGuest" type="checkbox">白名单好友私聊</label>
+<label class="check"><input id="mergeGroup" type="checkbox">白名单群聊 · 只合并同群同一人的连发</label>
+<div class="pick"><label>等几秒再回？（1–15 秒）<input id="mergeSeconds" type="number" min="1" max="15" step="1" required></label><label>攒几条就回？（2–20 条）<input id="mergeCount" type="number" min="2" max="20" step="1" required></label></div>
+<label class="check"><input id="mergeSmart" type="checkbox">智能等待 · 看打字间隔，问完早点回，发图或话没说完就多等一会儿</label>
+<p id="mergeExample"></p><p>按角色保存。群里 @ 后可接着说，不用每句都 @。不改变白名单、冷却或识图权限。每批最多一张图，独立识图另计费。</p></div>
 <div class="inset" id="bubbleSettings"><h3>分气泡发送</h3>
 <label class="check"><input id="split" type="checkbox">分开发送，按下一条的字数模拟打字</label>
 <label class="check"><input id="casualBubbles" type="checkbox">口语化标点 · 句中保留逗号，气泡末尾去掉逗号。分开发时省去句号，保留问号、感叹号和省略号</label>

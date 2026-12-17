@@ -159,7 +159,16 @@ function renderRates(rates){
     box.append(item);
   }
 }
+function showMerge(){
+  const seconds=Number($('mergeSeconds').value), count=Number($('mergeCount').value);
+  $('mergeExample').textContent=!seconds||!count||!$('mergeSeconds').validity.valid||!$('mergeCount').validity.valid?'请填 1–15 秒、2–20 条。':
+    `每条新消息重新计时，${$('mergeSmart').checked?'以 '+seconds+' 秒为基准浮动':'停顿 '+seconds+' 秒就回'}。最多等 ${seconds*3} 秒，满 ${count} 条提前结束。生成或打字时收到的新消息排到下一轮。`;
+}
+for(const id of ['mergeSmart','mergeSeconds','mergeCount'])$(id).oninput=showMerge;
 function renderExtra(s,b,hours,meter){
+  const d=s.debounce??{};
+  $('mergeGuest').checked=!!d.guest;$('mergeGroup').checked=!!d.group;$('mergeSmart').checked=d.smart??true;
+  $('mergeSeconds').value=d.seconds??2;$('mergeCount').value=d.count??6;showMerge();
   for(const [id,k] of Object.entries(flags))$(id).checked=!!(id==='merge'?s[k]:b[k]);
   options('postHour',hours,String(b.zone.hour));showPostWindow();$('lastTask').textContent=b.last_task;
   $('bubbleMax').value=b.bubble_max??4;
@@ -443,6 +452,7 @@ $('split').onchange=()=>{showSpeed();$('casualBubbles').disabled=$('bubbleMax').
 $('saveAccess').onclick=$('settings').onclick=async()=>{
   if([...$('life').querySelectorAll('input[type=number]')].some(i=>!i.disabled&&(!i.value||!i.reportValidity())))return say('请检查间隔和每日上限。',true);
   const data=Object.fromEntries(Object.entries(flags).map(([id,key])=>[key,$(id).checked]));
+  data.debounce={guest:$('mergeGuest').checked,group:$('mergeGroup').checked,smart:$('mergeSmart').checked,seconds:Number($('mergeSeconds').value),count:Number($('mergeCount').value)};
   data.typing_speed=data.split?Number($('typingSpeed').value):state.book.typing_speed;
   data.bubble_max=data.split?Number($('bubbleMax').value):state.book.bubble_max;
   const limits=Object.fromEntries(Object.keys(limitTypes).map(key=>[key,$('limit_'+key+'_free').checked?-1:Number($('limit_'+key).value)]));
@@ -1454,7 +1464,7 @@ $('saveIdentity').onclick=()=>{
 const subpages={
   journal:{today:'今日手记',echo:'以太波动',schedule:'每日写作',library:'本机藏书'},
   memory:{overview:'总览与整理',notes:'长期记忆',feelings:'角色心事',people:'用户画像',browse:'记忆浏览',tags:'标签检索',knowledge:'群聊知识库',maintain:'备份与维护',all:'全部展开'},
-  life:{access:'私聊与群白名单',visitors:'群友记忆',chatter:'随机接话',vision:'聊天识图',pace:'气泡与戳一戳',initiative:'主动与免打扰',limits:'用量与限速',usage:'访客与清理',all:'全部展开'}
+  life:{access:'私聊与群白名单',visitors:'群友记忆',chatter:'随机接话',vision:'聊天识图',pace:'防抖与气泡',initiative:'主动与免打扰',limits:'用量与限速',usage:'访客与清理',all:'全部展开'}
 };
 const selectedPane={journal:'today',memory:'overview',life:'access'};
 let previewLoaded=false,knowledgeDirty=false,noteKey='facts';

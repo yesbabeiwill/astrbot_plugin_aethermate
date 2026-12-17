@@ -80,7 +80,7 @@ def stamps(scope,state,b,access,limits):
     policy.extend(b['palace'][k] for k in ('cycle','commit'))
     life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','unanswered_limit','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
     return dict(scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
-                settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('guest_cooldown')),
+                settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('debounce'),state.get('guest_cooldown')),
                 memory_policy=stamp(scope,policy),memory=stamp(scope,policy,b['memory'],b['preview'],b['palace']['pending_end']),
                 knowledge=stamp(scope,b['knowledge'],access))
 

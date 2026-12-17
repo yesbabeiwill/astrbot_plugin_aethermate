@@ -154,10 +154,16 @@ def recall(lines, question, count):
         return set(re.findall(r'(?=([\w]{2}))',text.casefold()))
     terms=pairs(question)
     best,score=None,1
-    for i in range(len(lines)-count,-1,-2):
-        overlap=len(terms & pairs(lines[i]['content']))
-        if overlap>score:best,score=i,overlap
-    return lines[-count:] if best is None else lines[best:best+2]+lines[-(count-2):]
+    # A burst may contain several user rows. Match the actual speaker row to its reply,
+    # never two unrelated adjacent rows or a reply duplicated in the recent tail.
+    reply=None
+    for i in range(len(lines)-count+1,-1,-1):
+        if lines[i]['role']=='assistant':
+            reply=i
+        elif reply is not None:
+            overlap=len(terms & pairs(lines[i]['content']))
+            if overlap>score:best,score=(i,reply),overlap
+    return lines[-count:] if best is None else [lines[i] for i in best]+lines[-(count-2):]
 
 
 class Members:
