@@ -159,7 +159,7 @@ def memory_text(table):
 
 
 def fresh():
-    return dict(lines=[], palace=palace.defaults(), capture_feelings=False, feelings=[], feeling_status='', knowledge=[], vision=stickers.vision_defaults(), trail=everyday.defaults(), journal=journal.defaults(), echo=journal.echo_defaults(), capture_cards=False, portrait_mode='local', portrait_every=6, portrait_since=0, portrait_status='', social=group_chat.defaults(), zone=qzone.defaults(), signature=qzone.signature_defaults(), poke=False, memory={}, proactive=False, unsaid=False, minutes=60, unanswered=0, failed=False,
+    return dict(lines=[], palace=palace.defaults(), capture_feelings=False, feelings=[], feeling_status='', knowledge=[], vision=stickers.vision_defaults(), trail=everyday.defaults(), journal=journal.defaults(), echo=journal.echo_defaults(), capture_cards=False, portrait_mode='local', portrait_every=6, portrait_since=0, portrait_status='', social=group_chat.defaults(), zone=qzone.defaults(), signature=qzone.signature_defaults(), poke=False, memory={}, proactive=False, unsaid=False, minutes=60, unanswered_limit=2, unanswered=0, failed=False,
                 guests=False, quiet_start=23, quiet_end=8, nickname='', place='', split=True, bubble_max=4, typing_speed=4, casual_bubbles=True,
                 rules=[], turns=0, stars=[], alarms=[], auto_summary=False, since_summary=0, preview=None,
                 use_memory=True, use_rules=True, history_count=16, summary_every=6,
@@ -249,8 +249,8 @@ def proactive_status(state, book, now):
         return '等你们聊过一次，再开始计时。'
     if book.get('followup_closed'):
         return ('有未说出口的话，等你下次私聊。' if has_unsaid(book,now) else '这次没有追问，等你下次开口。')
-    if book['unanswered'] >= 2:
-        return '两次没有等到回应，等你下次开口。'
+    if book['unanswered'] >= book.get('unanswered_limit',2):
+        return f"已连续主动联系 {book['unanswered']} 次未收到回应，等你开口。"
     if quiet(book,now.hour):
         return '现在是免打扰时段，结束后重新计时。'
     return ''
@@ -335,7 +335,8 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
     if audience:
         body['audience'] = audience
     if kind == 'initiative':
-        body['unanswered'] = book['unanswered']
+        # QQ API accepts only initial (0) or follow-up (1). Keep the count in the local book.
+        body['unanswered'] = int(book['unanswered'] > 0)
         if not body['history'] and book.get('palace',{}).get('through'):
             body['history']=[line('assistant','〔此前对话已归档，当前没有新的发言〕')]
     while kind!='summary' and len(json.dumps(body, ensure_ascii=False).encode()) > 120000 and body['history']:
@@ -1918,6 +1919,8 @@ class Aethermate(Star):
                     book['vision']=v
                 minutes = data.get('minutes')
                 check(type(minutes) is int and 3 <= minutes <= 120, '主动间隔应为 3–120 分钟。')
+                unanswered_limit=data.get('unanswered_limit',book.get('unanswered_limit',2))
+                check(type(unanswered_limit) is int and 1<=unanswered_limit<=10, '未回复停止次数请填 1–10。')
                 start, end = data.get('quiet_start',23), data.get('quiet_end',8)
                 check(all(type(h) is int and 0 <= h <= 23 for h in (start,end)) and start != end, '请设置两个不同的免打扰小时。')
                 if 'social' in data:
@@ -1929,7 +1932,7 @@ class Aethermate(Star):
                 if access is not None:
                     check(data.get('guests') is not True or any(access.values()), '请至少填写一个好友 QQ 号或群号，或关闭访客回复。')
                 book.update(guests=data.get('guests') is True, proactive=data.get('proactive') is True, minutes=minutes,
-                            quiet_start=start,quiet_end=end,failed=False)
+                            quiet_start=start,quiet_end=end,unanswered_limit=unanswered_limit,failed=False)
                 book['unsaid']=bool(book['proactive'] and book['use_memory'] and book['history_count']
                                     and data.get('unsaid',book['unsaid']) is True)
                 maximum = data.get('bubble_max', book['bubble_max'])

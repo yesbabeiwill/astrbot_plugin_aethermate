@@ -364,7 +364,7 @@ function render(result){
   $('forgetMembers').hidden=!result.members.length;
   $('findPerson').value='';findPeople();
   renderExtra(s,b,hours,result.meter);$('rhythm').textContent=result.rhythm;showUnsaid();
-  $('proactive').checked=b.proactive;$('guests').checked=b.guests;$('minutes').value=b.minutes;
+  $('proactive').checked=b.proactive;$('guests').checked=b.guests;$('minutes').value=b.minutes;$('unansweredLimit').value=b.unanswered_limit??2;
   historyReady=false;$('lines').replaceChildren();
   $('reviewDraft').disabled=state.archive.unfinished;
   editMemory(b.memory);show(tab);
@@ -425,10 +425,10 @@ function showUnsaid(){
     !b.use_memory||!b.history_count?'先在记忆宫殿开启读取灵魂水晶，并保留至少一条近聊。':'';
   box.disabled=!!reason;
   if(reason)box.checked=false;
-  $('unsaidHint').textContent=reason||'只在本机留一个短期标记，不存草稿。仅下一次普通私聊会带一句提示给模型，正常回复照常计费。';
+  $('unsaidHint').textContent=reason||($('unansweredLimit').value==='1'?'设为 1 次时不会发起第二次联系，保留此选项但暂不生效。':'')||'只在本机留一个短期标记，不存草稿。仅下一次普通私聊会带一句提示给模型，正常回复照常计费。';
   $('dismissUnsaid').hidden=!state.pendingUnsaid;
 }
-$('proactive').onchange=showUnsaid;
+$('proactive').onchange=$('unansweredLimit').oninput=showUnsaid;
 $('dismissUnsaid').onclick=async()=>{
   if(dirty)return say('请先保存修改。',true);
   if(await ask('让这个念头过去？不会补发消息，也不会改动聊天记录。'))act('dismiss_unsaid');
@@ -477,7 +477,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
     if(visionOn)warnings.push('仅所选范围的压缩图会交给电子羊及模型。'+$('visionInfo').textContent+(social.see_reply?'包括引用消息中的图片，可能来自其他人。':''));
     if(!await ask(warnings.join('\n'),'确认并保存'))return;
   }
-  return act('settings',{...data,access,vision,social,socialConfirmed,limits,limitsConfirmed,guest_cooldown,quiet_start:Number($('quietStart').value),quiet_end:Number($('quietEnd').value),minutes:Number($('minutes').value)});
+  return act('settings',{...data,access,vision,social,socialConfirmed,limits,limitsConfirmed,guest_cooldown,quiet_start:Number($('quietStart').value),quiet_end:Number($('quietEnd').value),minutes:Number($('minutes').value),unanswered_limit:Number($('unansweredLimit').value)});
 };
 $('savePersonal').onclick=()=>act('personal',{nickname:$('nickname').value,rules:$('rules').value});
 $('addAlarm').onclick=async()=>await ask('届时调用一次模型提醒，按次计费。确认约定？')&&act('alarm',{at:$('when').value,text:$('alarmText').value,daily:$('daily').checked});

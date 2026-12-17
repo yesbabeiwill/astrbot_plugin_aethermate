@@ -78,7 +78,7 @@ def stamps(scope,state,b,access,limits):
     scope=stamp(scope,state.get('role'),state.get('model'),state.get('enabled'),state.get('role_presets'))
     policy=[b[k] for k in ('capture_feelings','capture_cards','portrait_mode','portrait_every','history_count','summary_every','use_memory','use_rules','auto_summary')]
     policy.extend(b['palace'][k] for k in ('cycle','commit'))
-    life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
+    life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','unanswered_limit','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
     return dict(scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
                 settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('guest_cooldown')),
                 memory_policy=stamp(scope,policy),memory=stamp(scope,policy,b['memory'],b['preview'],b['palace']['pending_end']),
