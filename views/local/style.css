@@ -567,3 +567,11 @@ body.desk{padding:0;height:100vh;height:100dvh;min-height:0;overflow:hidden;back
 #tourClosePhoto{position:sticky;top:0;right:0;z-index:2}
 #tour .tourFoot{flex:none;padding-top:10px;border-top:1px solid #ffffff25}
 @media(max-width:790px){#tour{padding:20px}#tour[open]{gap:8px}#tourBody{display:block}#tourInfo{padding-block:5px}#tourTitle{font-size:19px}#tourArt{padding:4px 0 10px}#tourChapters button{font-size:13px;padding-inline:1px}#tour .tourHead h2{font-size:16px}#tour .tourHead{gap:2px}#tour .tourFoot button{padding-inline:14px;min-width:0}#tour .tourFoot{gap:5px}}
+
+#sceneNumbers:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+#sceneNumbers>div{display:grid;text-align:center;gap:4px;padding:10px 4px;background:#0002;border-block:1px solid #c9b28155}
+#sceneNumbers strong{font-size:24px;color:#ffe2a1;font-variant-numeric:tabular-nums}
+#sceneLines{list-style:none;margin:0;padding:0;max-height:46vh;overflow:auto;overflow-wrap:anywhere}
+#sceneLines li{padding:10px 4px;border-bottom:1px solid #c9b28144;white-space:pre-wrap}
+#sceneLines small{color:#dfca9b}
+#sceneChoices button{min-width:0;padding-inline:12px}
