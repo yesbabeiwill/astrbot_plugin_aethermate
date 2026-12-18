@@ -12,6 +12,7 @@ from PIL import Image
 from .local_tools import check, clean, sticker_bytes, Unavailable
 
 LIMIT = 128
+
 GAPS = {'quiet': 6, 'natural': 3, 'often': 2, 'free': 1}
 
 
@@ -156,6 +157,40 @@ def shortlist(book, shared, text='', initiative=False):
 # Strip private control lines before segmentation, memory, and QQ. Only a single
 # well-formed terminal choice can point into this turn's own in-memory shortlist.
 _DIRECTIVE = re.compile(r'\[\[\s*QQ_STICKER\b[^\r\n]*?(?:\]\]|(?=\r?$))', re.I | re.M)
+
+
+# Only the numbered, whitespace-delimited citation seen in vision replies.
+# Do not treat a bare filename, path or an arbitrary number as a citation.
+_IMAGE_CITATION = re.compile(
+    r'(?<!\S)1(?:[ \t]+|[ \t]*(?P<line>\r?\n)[ \t]*)file\.jpg(?=$|[\s，。！？、；：,!;:…~～]|[.?](?![\w/]))', re.I)
+_FILE_TALK = re.compile(r'文件|附件|命名|下载|另存|后缀|扩展名|路径|格式|图名|原名|保存为|`|://|\b(?:file(?:name)?s?|rename|save)\b(?!\.jpg)',re.I)
+
+
+def strip_image_transport_names(text, question=''):
+    if not isinstance(text,str) or not _IMAGE_CITATION.search(text):
+        return text
+    if 'file.jpg' in question.lower() or _FILE_TALK.search(question) or _FILE_TALK.search(text):
+        return text
+    # Stitch only the edges of each marker. A split citation can straddle
+    # two paragraphs; retain that break, not a dangling 1 in the first bubble.
+    parts=[]
+    start=0
+    for match in _IMAGE_CITATION.finditer(text):
+        left=text[start:match.start()].rstrip(' \t')
+        end=match.end()
+        while end<len(text) and text[end] in ' \t':
+            end+=1
+        parts.append(left)
+        if left and not left[-1].isspace() and end<len(text) and text[end] not in '\r\n，。！？、；：,.!?;:…~～':
+            if match['line']:
+                parts.append(match['line'])
+            elif left[-1].isascii() and left[-1].isalnum() and text[end].isascii() and text[end].isalnum():
+                parts.append(' ')
+        start=end
+    parts.append(text[start:])
+    result=''.join(parts)
+    # A sticker directive is not visible text. Never turn a paid reply into silence.
+    return result if re.search(r'\w',_DIRECTIVE.sub('',result)) else text
 
 
 def decode(text, rows):

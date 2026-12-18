@@ -405,7 +405,13 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
         check(len(json.dumps(body,ensure_ascii=False).encode())<=2*1024*1024,
               '原文超过单次请求的 2 MiB 上限，未发送、未拆分，原文和记忆不变。')
     attached='image' in body or any('image' in m for m in body['history'])
-    return await request('local/vision-turn' if attached else 'local/turn',body,state['token'])
+    if attached:
+        hint='看图时不要附加系统生成的附件编号或文件名，用户明确问到的内容除外。\n'
+        if size(text)+size(hint)<=4000:
+            body['text']=hint+text
+    result=await request('local/vision-turn' if attached else 'local/turn',body,state['token'])
+    # Use the final wire payload, not the presence of cached pictures. Also covers regeneration.
+    return stickers.strip_image_transport_names(result,text) if attached else result
 
 
 class ChatGate:
@@ -1262,6 +1268,8 @@ class Aethermate(Star):
                 except Revoked:raise
                 except Exception:
                     self.notice=label+'读取或识别失败，请检查图片和视觉模型，不会自动重试。'
+            if caption:
+                caption=stickers.strip_image_transport_names(caption,text+'\n'+vision['prompt'])
             if group and caption and not picture.get('quoted') and picture_index<len(observed) and observed[picture_index]:
                 observed[picture_index].describe(caption)
             if not caption and not image and not text:return None if audience else '这张图片没看清，请换一张或发文字。'
