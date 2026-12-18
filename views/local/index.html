@@ -254,6 +254,8 @@
 </div>
 <label class="check"><input type="checkbox" id="guests">允许当前角色回复白名单访客和群聊，使用我的余额</label>
 <p>名单各角色共用，回复开关按角色保存。默认只回 @ Bot 和已开启的戳一戳。群成员没有私聊权限。访客不读管理员记忆。</p>
+<label class="check"><input type="checkbox" id="penguinOnly">只让企鹅回复，阻止 AstrBot 默认 AI 接话</label>
+<p>仅对当前配对的 Bot 生效，所有角色共用。白名单外、暂停同行或关闭访客回复时，默认 AI 也不接话。其他插件仍可处理指令。</p>
 <div id="accessWarnings" class="delivery-warning" hidden></div>
 <div class="row"><button id="saveAccess">保存互动设置</button><span id="accessNote" role="status"></span></div>
 </div><div data-pane="visitors"><div class="row"><h2>访客与群友的记忆</h2><div><button class="text" id="visitorZero">只看当前消息</button> <button class="text" id="visitorAll">全部个人近聊</button></div></div>
@@ -266,7 +268,7 @@
 <p id="sharedHint">开启后，公共发言也包含 @Bot 和 Bot 的回复。其他群友在本群的相关公开备注和允许本群提及的卡片可能出现在回复里。不会额外调用模型，但可能增加输入用量。</p>
 <p>每人最多存 64 条对话、128 张卡片，每角色 500 份画像。记录与读取分开；关掉不会删除。开启记录后会从自述生成待确认卡片，也能「@Bot 灵魂水晶 喜欢喝茶」。到「记忆宫殿 → 用户画像」审核。</p>
 </div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
-<p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。访客和群聊共用回复间隔和每日用量，可在「消息限制」调整。</p>
+<p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。随机接话间隔按群独立计算，不影响直接 @。访客和群聊共用每日额度。</p>
 <label class="check"><input type="checkbox" id="topic_gate">只在看到提问或邀请时随机接话</label>
 <p>本机按问号、「有人」「求推荐」等文字判断，不额外调用模型。不会限制直接 @Bot。</p>
 <details><summary>最近为什么接话或没接话？</summary><p>重新读取可刷新。只展示一小时内每个群最后一次普通消息判断，不记录正文。被 AstrBot 拦截的消息不会到达这里。</p><div id="groupDecisions"></div></details>
@@ -308,9 +310,9 @@
 <div class="inset" id="hostRatePanel"><h3>AstrBot · 消息接收速度</h3>
 <p>按会话计算，不是每天的聊天总条数。改动会影响使用同一份配置的其他插件和 Bot。</p>
 <div id="hostRates"></div></div>
-<div class="inset"><h3>企鹅 · 访客和群聊回复间隔</h3>
-<label>两次回复至少间隔多少秒？（0 表示不限）<input id="guestCooldown" type="number" min="0" max="86400" required></label>
-<p>好友和群聊共用，不影响管理员私聊。随机接话仍按你设定的概率和间隔触发。</p></div>
+<div class="inset"><h3>企鹅 · 访客防刷（可选）</h3>
+<label>同一个人再次触发回复的间隔（秒，0 不限制）<input id="guestCooldown" type="number" min="0" max="86400" required></label>
+<p>不同私聊、不同群可以同时回复。间隔只对同一会话的同一人有效，不限制管理员私聊。</p></div>
 <div class="inset"><h3>企鹅 · 每日调用次数</h3><p>勾选「不限」不设每日上限；填 0 则停用该类。管理员手动聊天不计入这里。同一绑定下所有角色共享，按电脑日期重置。按调用尝试计数，识图和回复可能分别计次。不限不等于免费。</p>
 <div class="pick" id="limits"></div></div>
 </div><div class="row"><button id="settings">保存互动设置</button><button class="text" id="clearGuests">清空临时访客近聊</button></div>

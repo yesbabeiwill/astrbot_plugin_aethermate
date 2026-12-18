@@ -6,10 +6,11 @@ import ipaddress
 import re
 import secrets
 import random
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
 from datetime import datetime, timezone, timedelta
 from collections import OrderedDict, deque
 from time import monotonic
+from weakref import WeakValueDictionary
 
 import aiohttp
 from . import palace, qzone, stickers, group_chat, crystals, journal, everyday
@@ -188,6 +189,7 @@ def resume_notice(book, access, cooldown):
     notice='将恢复：'+'、'.join(active)+'。'
     if book['guests']:
         notice+='\n使用当前共用白名单：好友 '+('、'.join(access['friends']) or '无')+'；群 '+('、'.join(access['groups']) or '无')+f'。回复间隔 {cooldown} 秒。'
+        if cooldown:notice+='每个人单独计时。'
     if social['shared_recall']:notice+='\n同群近期发言人的相关记忆可能出现在群内回复中。'
     return notice+'\n只运行当前角色的任务。自动互动可能对外发送内容并使用电子羊余额。'
 
@@ -405,25 +407,65 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
     return await request('local/vision-turn' if attached else 'local/turn',body,state['token'])
 
 
+class ChatGate:
+    """Concurrent chat turns, exclusive settings/maintenance. No lock held across inference by readers."""
+    def __init__(self):
+        self.barrier = asyncio.Lock()
+        self.idle = asyncio.Event()
+        self.idle.set()
+        self.active = 0
+
+    def locked(self):
+        return self.barrier.locked() or self.active > 0
+
+    async def __aenter__(self):
+        await self.barrier.acquire()
+        try:
+            await self.idle.wait()
+        except BaseException:
+            self.barrier.release()
+            raise
+
+    async def __aexit__(self, *exc):
+        self.barrier.release()
+
+    @asynccontextmanager
+    async def chat(self):
+        async with self.barrier:
+            self.active += 1
+            self.idle.clear()
+        try:
+            yield
+        finally:
+            self.active -= 1
+            if not self.active:self.idle.set()
+
+
 class Aethermate(Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context)
         self.config = config if config is not None else {}
-        self.busy = asyncio.Lock()
+        self.busy = ChatGate()
+        self.dialogs = WeakValueDictionary()
+        self.group_sends = WeakValueDictionary()
+        self.guest_slots = asyncio.Semaphore(16)
+        self.meter_lock = asyncio.Lock()
+        self.member_lock = asyncio.Lock()
+        self.epoch = 0
         self.visitors = OrderedDict()
         self.photos = OrderedDict()
         self.chatter = group_chat.Chatter()
         self.passive = None
         self.pokes = OrderedDict()
         self.recent = deque(maxlen=256)
-        self.next_guest = self.next_zone = 0.0
+        self.next_zone = 0.0
         self.due = self.worker = None
         self.pending = {}
         self.intake = asyncio.Lock()
         self.unloaded = False
         self.cadence = OrderedDict()
         self.speaking = 0
-        self.typing = self.waiting_turn = False
+        self.guest_deadlines = OrderedDict()
         self.initiating = False
         self.revision = secrets.token_hex(12)
         self.notice = ''
@@ -432,11 +474,23 @@ class Aethermate(Star):
     async def initialize(self):
         self.worker = asyncio.create_task(self.clock())
 
+    def guest_deadline(self, state, scope):
+        return self.guest_deadlines.get(scope, 0) if state.get('guest_cooldown',0) else 0
+
+    def start_guest_cooldown(self, state, scope):
+        gap = state.get('guest_cooldown', 0)
+        if gap:
+            self.guest_deadlines[scope] = monotonic() + gap
+            self.guest_deadlines.move_to_end(scope)
+            if len(self.guest_deadlines) > 4096:
+                self.guest_deadlines.popitem(last=False)
+
     def explicit_pending(self):
         # A lively group with random interjections must not lock the settings page.
         return any(not b.ambient for queue in self.pending.values() for b in queue)
 
     def cancel_burst(self):
+        self.epoch += 1
         for queue in self.pending.values():
             for batch in queue:
                 batch.close();batch.started.set()
@@ -452,17 +506,24 @@ class Aethermate(Star):
         batch.started.set()
 
     @asynccontextmanager
-    async def turn_lock(self,batch):
-        # New arrivals can still form the next turn while the current request is in flight.
+    async def turn_lock(self, batch, scope, audience):
+        if scope is None:  # commands and destructive controls
+            async with self.busy:
+                yield
+            return
         try:
             if batch:
                 await batch.collect()
                 queue=self.pending.get(batch.key,[])
                 if batch in queue and queue[0] is not batch:
                     await queue[0].started.wait()
-            async with self.busy:
-                if batch:self.retire_batch(batch)
-                yield
+            # Only a follow-up by this speaker in this conversation needs the previous answer.
+            async with self.dialogs.setdefault(scope, asyncio.Lock()):
+                async with AsyncExitStack() as generation:
+                    if audience:await generation.enter_async_context(self.guest_slots)
+                    async with self.busy.chat():
+                        if batch:self.retire_batch(batch)
+                        yield generation.aclose
         finally:
             if batch:self.retire_batch(batch)
 
@@ -563,6 +624,10 @@ class Aethermate(Star):
         return journal.Echo(echo.hint+heart.hint,(echo.reason if echo.hint else '')+heart.reason,True)
 
     async def meter(self, state, claim=None):
+        async with self.meter_lock:
+            return await self._meter(state,claim)
+
+    async def _meter(self, state, claim):
         # Shared across characters, even after re-pairing. Never store guest identifiers.
         key='meter:'+digest(state['binding'],(state.get('account') or state['token'].split('.')[0]))
         today=datetime.now().date().isoformat()
@@ -735,6 +800,22 @@ class Aethermate(Star):
                      or str(notice.get('target_id')) != bot or str(notice.get('user_id')) != sender
                      or str(notice.get('group_id') or '') != group):
             return
+        text = event.get_message_str().strip().removeprefix('/').strip()
+        # Only the configured admin in a private chat can reach these diagnostics.
+        # The incoming event, not a dashboard lookup or a typed QQ, identifies the Bot.
+        if private and sender == owner and not poke and text == '同行自检':
+            event.stop_event()
+            await event.send(event.plain_result(
+                f'QQ 私聊已接通。管理员：{sender} → Bot：{bot}。\n'
+                '这只验证本机收发，不代表电子羊已授权。核对号码后，在这里发「同行配对」。'))
+            return
+        binding = digest(event.get_platform_id(), bot, owner)
+        # In AstrBot 4.30.x True inhibits only the fallback agent, not other handlers.
+        # Do this before whitelist/paused exits, but never for a different connection.
+        if not poke and getattr(event, 'is_at_or_wake_command', False):
+            route = await self.state()
+            if route.get('penguin_only') is True and route.get('binding') == binding:
+                event.should_call_llm(True)
         audience = None
         ambient = False
         if not private:
@@ -750,7 +831,6 @@ class Aethermate(Star):
                 return
             audience = 'private'
         raw = getattr(event.message_obj, 'message_str', None) or event.get_message_str()
-        text = event.get_message_str().strip().removeprefix('/').strip()
         if ambient and (text.casefold() in STATUS_ALIASES or raw.lstrip().startswith(('/', '#', '！', '!'))):return
         if not poke and text.casefold() in STATUS_ALIASES:
             # The bridge may already have replied upstream. Never treat probes as
@@ -772,15 +852,6 @@ class Aethermate(Star):
         if member_note:command=False
         if (not text and not picture) or (command and audience) or (not command and raw.lstrip().startswith('/')):
             return
-        # Only the configured admin in a private chat can reach these diagnostics.
-        # The incoming event, not a dashboard lookup or a typed QQ, identifies the Bot.
-        if text == '同行自检':
-            event.stop_event()
-            await event.send(event.plain_result(
-                f'QQ 私聊已接通。管理员：{sender} → Bot：{bot}。\n'
-                '这只验证本机收发，不代表电子羊已授权。核对号码后，在这里发「同行配对」。'))
-            return
-        binding = digest(event.get_platform_id(), bot, owner)
         # Concurrent AstrBot handlers must enqueue in arrival order even when only a photo needs a book lookup.
         async with self.intake:
             if self.unloaded:return
@@ -802,6 +873,7 @@ class Aethermate(Star):
             scope=(slot,group,sender)
             nearby=[];observed=None
             group_slot=self.slot(state) if group else None
+            deadline=self.guest_deadline(state,scope) if audience else 0
             if group or picture or (audience and merging):
                 prefs=await self.book(state)
                 policy=prefs['social']
@@ -827,12 +899,12 @@ class Aethermate(Star):
                     if public_text and policy['nearby']:observed=self.chatter.buffers[key][-1][1]
                     # Roll once per coalesced ambient turn, not once per short line.
                     allow_ambient=bool(policy['chance'] and not quiet(prefs,datetime.now().hour)
-                            and monotonic()>=max(self.next_guest,self.chatter.next.get(key,0)))
+                            and monotonic()>=max(deadline,self.chatter.next.get(key,0)))
                     if ambient and merging and not allow_ambient and not self.pending.get(scope):return
-                    if ambient and not merging and not self.chatter.candidate(key,text,policy,self.pending or self.busy.locked(),
-                            quiet(prefs,datetime.now().hour),self.next_guest,random.randrange(100)):return
+                    if ambient and not merging and not self.chatter.candidate(key,text,policy,self.pending.get(scope) or scope in self.dialogs or self.busy.barrier.locked(),
+                            quiet(prefs,datetime.now().hour),deadline,random.randrange(100)):return
             if poke:
-                if self.busy.locked() or self.pending or (audience and monotonic() < self.next_guest):
+                if self.busy.barrier.locked() or scope in self.dialogs or self.pending.get(scope) or monotonic() < deadline:
                     return
                 book = await self.book(state)
                 if not book['poke'] or (audience and not book['guests']):
@@ -865,17 +937,21 @@ class Aethermate(Star):
                     arrival['at']=datetime.fromtimestamp(stamp,timezone.utc).isoformat()
                 messages=[arrival]
             if not audience and not command:
-                if merging and self.initiating:self.initiating=False
+                self.initiating=False
                 self.speaking += 1
                 self.due = None
             if control:self.cancel_burst()
+            epoch=self.epoch
             batch=None
-            if merging:
+            # A direct message or @ gets a bounded turn even with debounce off.
+            # Close single-message turns immediately: queueing must not merge them.
+            if merging or not (command or ambient or poke or member_note):
                 # A direct mention may collect immediate follow-ups from the same speaker only.
                 queue=self.pending.get(scope,[])
                 tail=queue[-1] if queue else None
                 if not ambient:event.stop_event()
-                if tail and (not tail.ambient or ambient) and tail.add(arrival,picture,ambient,nearby,observed):
+                if audience and not ambient and monotonic()<deadline:return
+                if merging and tail and (not tail.ambient or ambient) and tail.add(arrival,picture,ambient,nearby,observed):
                     if not tail.ambient:event.stop_event()
                     return
                 if ambient and not allow_ambient:return
@@ -887,30 +963,26 @@ class Aethermate(Star):
                             prior.close();prior.messages.clear();prior.picture=None
                             self.retire_batch(prior)
                 if tail:tail.close()
-                # Bound guest backlog independently so the administrator can always start a turn.
-                if len(queue)>=2 or (audience and sum(map(len,self.pending.values()))>=(8 if ambient else 16)):
+                # Only unsolicited messages compete for a global pending budget.
+                if len(queue)>=2 or (ambient and sum(map(len,self.pending.values()))>=8):
                     if not audience:await event.send(event.plain_result('两轮消息都在排队，这条请等回复后再发。'))
                     return
                 batch=Burst(scope,opts,self.cadence,ambient)
                 if not batch.add(arrival,picture,ambient,nearby,observed):
                     if not audience:await event.send(event.plain_result('消息请限制在 4000 字内。'))
                     return
+                if not merging:batch.close()
                 if self.unloaded:return
                 self.pending.setdefault(scope,[]).append(batch)
-        if not merging and self.initiating and not audience and (not command or control):
+        if self.initiating and control:
             self.initiating = False
-            if command:self.speaking += 1
-        elif not merging and self.typing and not self.waiting_turn and not audience and not command:
-            self.waiting_turn=True
-            try:
-                async with self.busy:pass
-            finally:self.waiting_turn=False
-        elif not merging and not control and (self.busy.locked() or (audience and monotonic() < self.next_guest)):
+            self.speaking += 1
+        elif not batch and not control and ((command and self.busy.locked()) or monotonic()<deadline):
             event.stop_event()
             if not audience:await event.send(event.plain_result('上一条还在处理，请稍后再发。'))
             return
-        async with self.turn_lock(batch):
-            if self.unloaded:return
+        async with self.turn_lock(batch, None if command else scope, audience) as release_slot:
+            if self.unloaded or (not command and epoch!=self.epoch):return
             if batch:
                 if not batch.messages:return  # paused, cleared, unpaired or unloaded while waiting
                 messages=batch.messages
@@ -921,33 +993,36 @@ class Aethermate(Star):
             state = await self.state()
             if text not in ('以太同行', '同行配对') and state.get('binding') != binding:
                 return
-            if not command and not state.get('enabled'):
+            if not command and (not state.get('enabled') or epoch!=self.epoch):
                 return
             if messages and self.slot(state) != slot:
                 return
             if owner!=self.owner:return
             if audience=='private' and sender not in qq_ids(self.config.get('friends','')):return
-            if batch and audience:
-                if monotonic()<self.next_guest:return
-                if ambient:
+            if audience:
+                deadline=self.guest_deadline(state,scope)
+                if monotonic()<deadline:return
+                if batch and ambient:
                     current=await self.book(state)
                     if not current['guests'] or not self.chatter.candidate(key,text,current['social'],False,
-                            quiet(current,datetime.now().hour),self.next_guest,random.randrange(100)):return
+                            quiet(current,datetime.now().hour),deadline,random.randrange(100)):return
             event.stop_event()
             try:
                 if poke and (self.slot(state) != key[0] or not (await self.book(state))['poke']):
                     return
                 if group and (group not in qq_ids(self.config.get('groups','')) or (not poke and self.slot(state)!=group_slot)):return
                 reply = await self.handle(event, state, binding, bot, text, audience, group, sender, command, messages,
-                                          ambient=ambient,nearby=nearby,picture=picture,picture_index=batch.picture_index if batch else 0,member_note=member_note,poke=poke)
+                                          ambient=ambient,nearby=nearby,picture=picture,picture_index=batch.picture_index if batch else 0,member_note=member_note,poke=poke,epoch=epoch,release_slot=release_slot)
             except Revoked as error:
                 await self.disconnected()
-                reply = None if audience else str(error)
+                # Revocation itself invalidates outstanding turns, not this admin notice.
+                if not audience and not self.unloaded:await event.send(event.plain_result(str(error)))
+                return
             except Unavailable as error:
                 reply = None if audience else str(error)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, IndexError):
                 reply = None if audience else '连接中断或返回格式异常，未自动重试。'
-            if reply:
+            if reply and not self.unloaded and (command or epoch==self.epoch):
                 await event.send(event.plain_result(reply))
 
     async def send_bubbles(self, book, text, *, event=None, quote=None, audience=False, origin=None, can_continue=None):
@@ -959,9 +1034,7 @@ class Aethermate(Star):
             for part in parts:
                 if delivered:
                     if can_continue and not can_continue():break
-                    self.typing=event is not None and not audience
-                    try:await asyncio.sleep(typing_delay(part,book.get('typing_speed',4),lean))
-                    finally:self.typing=False
+                    await asyncio.sleep(typing_delay(part,book.get('typing_speed',4),lean))
                     if can_continue and not can_continue():
                         break
                 if event is None:
@@ -979,7 +1052,9 @@ class Aethermate(Star):
         complete = len(delivered)==len(parts)
         return (text if complete else '\n'.join(delivered)), complete
 
-    async def handle(self, event, state, binding, bot, text, audience, group, sender, command, messages, *, ambient=False, nearby=None, picture=None, picture_index=0, member_note=False, poke=False):
+    async def handle(self, event, state, binding, bot, text, audience, group, sender, command, messages, *, ambient=False, nearby=None, picture=None, picture_index=0, member_note=False, poke=False, epoch=None, release_slot=None):
+        def current():
+            return not self.unloaded and (epoch is None or self.epoch==epoch)
         if text == '以太同行':
             return HELP
         if text == '同行配对':
@@ -1117,12 +1192,13 @@ class Aethermate(Star):
                 return '已提交给管理员核对。审核通过并允许在本群使用后，才会用于本群回复。'
             if ambient:
                 if not policy['chance'] or quiet(book,datetime.now().hour):return
+                if monotonic()<self.chatter.next.get((guest[0],group),0):return
                 gap=policy['gap']*60
                 self.chatter.next[(guest[0],group)]=monotonic()+gap+random.uniform(0,min(300,gap*.15))
-            if not await self.meter(state,'guest'):
+            if not current() or not await self.meter(state,'guest'):
                 if ambient:self.chatter.record((guest[0],group),'访客额度已用完')
                 return
-            self.next_guest=monotonic()+state.get('guest_cooldown',15)
+            self.start_guest_cooldown(state,guest)
             count=policy['group_count' if group else 'guest_count']
             live=self.visitors.get(guest,{'lines':[]})['lines']
             archived=await members.read(group,sender) if group and (remember or policy['recall']) else {'lines':[],'note':''}
@@ -1160,6 +1236,7 @@ class Aethermate(Star):
             else:
                 try:
                     pic=await stickers.read_received(picture,None if mode=='legacy' else vision['edge'])
+                    if not current():return
                     if mode=='native':image=pic
                     elif audience and not await self.meter(state,'guest'):
                         self.notice='访客额度不足以同时识图和回复，本次只看文字。'
@@ -1206,15 +1283,22 @@ class Aethermate(Star):
         if held:
             echo=with_unsaid(echo,16000-size(private_memory(book,text,extra)))
         pictures=self.recent_images(scope,model_book['lines'],vision['recent']) if see and vision['mode']=='native' else {}
+        if not current():return
         try:
             result = await generate(state, model_book, 'chat', prompt, audience, lore=extra, choices=choices,echo=echo,image=image,pictures=pictures,sent_at=messages[-1]['at'])
         except Unavailable:
             if image or pictures:self.notice='视觉请求未完成，请核对模型和服务支持。没有自动改用其他模型重试。'
             raise
+        # QQ delivery (including waiting for another speaker's bubbles) uses no model slot.
+        if release_slot:await release_slot()
         result, sticker = stickers.decode(result, choices)
         mid=getattr(event.message_obj,'message_id',None)
         quote=mid if group and mid and not poke and random.randrange(100)<policy['quote'] else None
-        visible, complete = await self.send_bubbles(delivery_book, result, event=event, quote=quote, audience=audience)
+        # Different speakers can think at once. Keep each bubble set contiguous in its QQ group.
+        async with self.group_sends.setdefault((scope[0],group),asyncio.Lock()) if group else nullcontext():
+            if not current():return
+            visible, complete = await self.send_bubbles(delivery_book, result, event=event, quote=quote, audience=audience, can_continue=current)
+        if not current():return
         if image and vision['recent'] and model_book['history_count']:
             self.photos[(scope,messages[picture_index]['at'],messages[picture_index]['content'])]=image
             own=[k for k in self.photos if k[0]==scope]
@@ -1254,7 +1338,7 @@ class Aethermate(Star):
                 book['since_summary']=min(book['summary_every'],book['since_summary']+1)
             book['gallery']['count'] += 1
             await self.save_book(state, book)
-            if sticker and complete:
+            if sticker and complete and current():
                 await self.post_sticker(state, book, sticker)
 
     def prune_visitors(self):
@@ -2037,9 +2121,9 @@ class Aethermate(Star):
                 # Older versions stored these preferences only on the active binding.
                 options=dict(state.get('role_options',{}))
                 if previous:
-                    options[previous]=dict(model=state['model'],merge=state.get('merge',False),debounce=state.get('debounce'),guest_cooldown=state.get('guest_cooldown',15))
+                    options[previous]=dict(model=state['model'],merge=state.get('merge',False),debounce=state.get('debounce'),guest_cooldown=state.get('guest_cooldown',0))
                 saved=options.get(role,{})
-                target.update(merge=saved.get('merge',False),debounce=saved.get('debounce'),guest_cooldown=saved.get('guest_cooldown',15),role_options=options)
+                target.update(merge=saved.get('merge',False),debounce=saved.get('debounce'),guest_cooldown=saved.get('guest_cooldown',0),role_options=options)
                 notice=resume_notice(book,self.access_lists(),target['guest_cooldown'])
                 if notice:
                     stamp=palace.stamp(self.slot(target),previous,model,target.get('role_presets'),notice)
@@ -2104,17 +2188,22 @@ class Aethermate(Star):
                               '请确认取消每日上限，自动互动会持续使用余额。')
                 check('debounce' not in data or isinstance(data['debounce'],dict),'请重新读取消息防抖设置。')
                 opts=debounce_options(data.get('debounce',state.get('debounce')))
-                old_gap = state.get('guest_cooldown',15)
+                old_gap = state.get('guest_cooldown',0)
                 gap = data.get('guest_cooldown',old_gap)
                 check(type(gap) is int and 0 <= gap <= 86400, '访客回复间隔请填 0–86400 秒。')
                 check(gap >= old_gap or data.get('limitsConfirmed') is True, '请确认缩短回复间隔。')
+                exclusive=data.get('penguin_only',state.get('penguin_only',False))
+                check(type(exclusive) is bool,'请重新读取互动设置。')
+                state.update(guest_cooldown=gap,penguin_only=exclusive)
                 if access is not None:
                     self.save_access(access)
                 if 'limits' in data:
                     await self.meter(state,data['limits'])
                 if gap != old_gap:
-                    state['guest_cooldown'] = gap
-                    self.next_guest = min(self.next_guest, monotonic()+gap)
+                    cap = monotonic()+gap
+                    for scope in self.guest_deadlines:
+                        if scope[0]==self.slot(state):
+                            self.guest_deadlines[scope]=min(self.guest_deadlines[scope],cap)
                 state['debounce']=opts
                 state['merge'] = data.get('merge',state.get('merge')) is True
                 await self.save_state(state)
@@ -2442,7 +2531,7 @@ class Aethermate(Star):
             else:
                 raise Unavailable('本机操作不存在。')
             await self.save_book(state,book)
-        public = {k:state.get(k) for k in ('qqPrivacy','qqFeelings','qqPortrait','qqVision','role','model','roles','models','presets','workshopPreset','role_presets','enabled','untilRevoked','revoked','merge','guest_cooldown')}
+        public = {k:state.get(k) for k in ('qqPrivacy','qqFeelings','qqPortrait','qqVision','role','model','roles','models','presets','workshopPreset','role_presets','enabled','untilRevoked','revoked','merge','guest_cooldown','penguin_only')}
         public['debounce']=debounce_options(state.get('debounce'))
         public['role_models']={key:item['model'] for key,item in state.get('role_options',{}).items()}
         if ready:public['role_models'][state['role']]=state['model']

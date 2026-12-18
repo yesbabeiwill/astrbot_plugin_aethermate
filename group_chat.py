@@ -204,6 +204,11 @@ class Members:
         return hints
 
     async def write(self, group, sender, room):
+        # Different speakers can create their first entry at the same time.
+        async with self.plugin.member_lock:
+            await self._write(group,sender,room)
+
+    async def _write(self, group, sender, room):
         key=self.address(group,sender)
         index=await self.index()
         row=[group,sender]

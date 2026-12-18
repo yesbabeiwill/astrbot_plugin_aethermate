@@ -174,7 +174,8 @@ function renderExtra(s,b,hours,meter){
   $('bubbleMax').value=b.bubble_max??4;
   $('typingSpeed').value=b.typing_speed??4;showSpeed();
   $('casualBubbles').disabled=$('bubbleMax').disabled=!b.split;
-  $('guestCooldown').value=s.guest_cooldown??15;
+  $('guestCooldown').value=s.guest_cooldown??0;
+  $('penguinOnly').checked=!!s.penguin_only;
   $('limits').replaceChildren();
   for(const [key,title] of Object.entries(limitTypes)){
     $('limits').append(limitField('limit_'+key,`${title} · 已用 ${meter?.used[key]??0} 次`,meter?.limits[key]??0,limitDefaults[key],0));
@@ -459,8 +460,9 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   data.bubble_max=data.split?Number($('bubbleMax').value):state.book.bubble_max;
   const limits=Object.fromEntries(Object.keys(limitTypes).map(key=>[key,$('limit_'+key+'_free').checked?-1:Number($('limit_'+key).value)]));
   const guest_cooldown=Number($('guestCooldown').value);
+  data.penguin_only=$('penguinOnly').checked;
   const unrestricted=Object.keys(limitTypes).filter(k=>limits[k]===-1&&state.meter.limits[k]!==-1);
-  const shorter=guest_cooldown<(state.settings.guest_cooldown??15),limitsConfirmed=shorter||unrestricted.length>0;
+  const shorter=guest_cooldown<(state.settings.guest_cooldown??0),limitsConfirmed=shorter||unrestricted.length>0;
   const access={};let expanded=false;
   for(const [key,title] of [['friends','好友 QQ 号'],['groups','QQ 群号']]){
     const ids=[...new Set($(key).value.split(/[\s,，、;；]+/).filter(Boolean))];

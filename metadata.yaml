@@ -1,7 +1,7 @@
 name: astrbot_plugin_aethermate
 display_name: 以太同行 · 南方度假企鹅
 desc: 管理员填自己的 QQ 号。用管理员 QQ 私聊已接入 AstrBot 的 Bot，发「同行自检」。无需填写模型 API。
-version: v0.8.13
+version: v0.8.14
 author: Aethermate
 repo: https://github.com/yesbabeiwill/astrbot_plugin_aethermate
 support_platforms:
