@@ -207,6 +207,7 @@
 <section id="privacy" hidden>
 <div class="row"><h2>身份与隐私</h2><span class="tag" id="privacyRole"></span></div>
 <div class="inset"><h3>管理员私聊</h3>
+<p>部分桥接的私聊附件走 HTTP 明文下载，请勿发送敏感文件。</p>
 <label class="check"><input type="checkbox" id="useWarrior">融入工坊光之战士模板</label>
 <p>开启后，角色会参考工坊当前启用的姓名和设定。关闭后，已有的聊天、画像和记忆仍会保留。</p>
 <p id="privacyVersion" hidden>请更新工坊列表确认服务版本。旧服务不支持此设置，新版私聊会暂停。</p></div>
@@ -281,12 +282,29 @@
 <details><summary>最近为什么接话或没接话？</summary><p>重新读取可刷新。只展示一小时内每个群最后一次普通消息判断，不记录正文。被 AstrBot 拦截的消息不会到达这里。</p><div id="groupDecisions"></div></details>
 </div><div data-pane="vision"><h2>聊天识图</h2><div class="row"><label class="check"><input id="see_admin" type="checkbox">管理员私聊</label><label class="check"><input id="see_guest" type="checkbox">访客私聊</label><label class="check"><input id="see_group" type="checkbox">白名单群聊</label></div>
 <label class="check"><input id="see_reply" type="checkbox">也看引用消息里的图片</label>
-<p>只在上面勾选的聊天范围内生效。优先看新发的第一张图；没有新图时，才看 QQ 返回的直接引用里的第一张图。拿不到引用图时，请直接发原图。</p>
+<p>只在上面勾选的聊天范围内生效。新版原生模式一次最多看 4 张新图，支持防抖合并。新图优先，没有新图才看直接引用。每条历史只保留最后一张图。独立识图和兼容模式请单张发。拿不到引用图时，请直接发原图。</p>
 <div class="inset"><div class="pick"><label>看图方式<select id="visionMode"><option value="native">聊天模型直接看图</option><option value="separate">独立视觉模型</option><option value="legacy">兼容旧服务 · 缩略图描述</option></select></label>
 <label id="edgeLabel">清晰度<select id="visionEdge"><option value="640">节省 · 640</option><option value="1024">标准 · 1024</option><option value="1600">细节 · 1600</option></select></label>
 <label id="recentLabel">带上最近几张图 · 0–3<input type="number" min="0" max="3" id="visionRecent"></label></div>
 <div id="visionSeparate"><label>电子羊视觉模型<select id="visionModel"></select></label><label>识图提示 · 可不填<textarea id="visionPrompt" maxlength="300" rows="2" placeholder="例如：请保留截图里的对话顺序，分清左右气泡"></textarea></label></div>
 <p id="visionInfo"></p><p>只在回复时处理，动图看首帧。不扫描群聊历史，不自动切换模型或重试。是否支持看图请按实际模型选择。</p></div>
+</div><div data-pane="attachments"><h2>文件与语音</h2>
+<div class="row verify"><button id="mediaCheck" class="text">检查附件服务 · 免费</button><span id="mediaStatus" role="status"></span></div>
+<p>按角色设置，默认关闭。每次模型处理使用电子羊余额，不会自动换模型重试。</p>
+<div class="inset"><h3>管理员私聊</h3>
+<label class="check"><input id="files_enabled" type="checkbox">文件工具</label>
+<label class="check"><input id="audio_enabled" type="checkbox">语音条与音频文件</label></div>
+<div class="inset"><h3>白名单群聊</h3>
+<label class="check"><input id="group_files_enabled" type="checkbox">允许群友阅读、修改、生成文件</label>
+<label class="check"><input id="group_audio_enabled" type="checkbox">允许群友发送语音条与音频文件</label>
+<p>需在「私聊与群白名单」添加群号并允许访客使用余额。群内共用访客额度，结果在原群公开。访客私聊不开放。</p>
+<p>先 @Bot 接收文件 或 @Bot 接收语音，再由本人在本群 60 秒内发一份对应附件。语音收到即处理；文件暂存后还需 @Bot 发下面的指令。生成新文件直接 @Bot 即可。</p></div>
+<div class="inset"><h3>文件指令</h3>
+<p>先发一份文件，再发下列任一要求。正文仅在本机内存暂存 5 分钟，发「取消文件」可提前清除。</p>
+<p>阅读文件 概括主要内容<br>修改文件 成品.docx 润色全文<br>生成文件 行程.md 写一份三日游计划（无需先发文件）</p>
+<p>接收 TXT、MD、CSV、JSON、DOCX（1 MiB、正文 2.4 万字以内），输出 TXT、MD 或简版 DOCX。只处理正文，不保留原排版。回传需要 QQ 桥接支持对应会话传文件，并能读取企鹅的临时目录。</p></div>
+<div class="inset"><h3>让聊天模型直接听音频</h3>
+<p>QQ 语音条或音频文件，每次一段，最长 30 秒、4 MiB。需桥接提供可读取内容，模型和渠道支持音频输入。优先使用 SILK 或 16 位 PCM WAV，其他格式取决于本机解码支持。</p></div>
 </div><div data-pane="pace"><h2>聊天节奏</h2>
 <div class="inset" id="mergeSettings"><h3>等我说完 · 消息防抖</h3>
 <label class="check"><input id="merge" type="checkbox">管理员私聊</label>
@@ -294,7 +312,7 @@
 <label class="check"><input id="mergeGroup" type="checkbox">白名单群聊 · 只合并同群同一人的连发</label>
 <div class="pick"><label>等几秒再回？（1–15 秒）<input id="mergeSeconds" type="number" min="1" max="15" step="1" required></label><label>攒几条就回？（2–20 条）<input id="mergeCount" type="number" min="2" max="20" step="1" required></label></div>
 <label class="check"><input id="mergeSmart" type="checkbox">智能等待 · 看打字间隔，问完早点回，发图或话没说完就多等一会儿</label>
-<p id="mergeExample"></p><p>按角色保存。群里 @ 后可接着说，不用每句都 @。不改变白名单、冷却或识图权限。每批最多一张图，独立识图另计费。</p></div>
+<p id="mergeExample"></p><p>按角色保存。群里 @ 后可接着说，不用每句都 @。不改变白名单、冷却或识图权限。新版原生模式每批最多 4 张图。独立和兼容模式每批 1 张，识图另计费。</p></div>
 <div class="inset" id="bubbleSettings"><h3>分气泡发送</h3>
 <label class="check"><input id="split" type="checkbox">分开发送，按下一条的字数模拟打字</label>
 <label class="check"><input id="casualBubbles" type="checkbox">口语化标点 · 句中保留逗号，气泡末尾去掉逗号。分开发时省去句号，保留问号、感叹号和省略号</label>
@@ -374,4 +392,4 @@
 <dialog id="decision" aria-labelledby="decisionTitle" aria-describedby="decisionBody">
 <h2 id="decisionTitle">确认操作</h2><p id="decisionBody"></p>
 <div class="row"><button class="ghost" id="decline" autofocus>取消</button><button id="accept">确认</button><button type="button" id="saveCurrent" hidden>保存当前设置</button></div>
-</dialog><script type="module" src="./app.js?v=0815"></script></body></html>
+</dialog><script type="module" src="./app.js?v=0817"></script></body></html>

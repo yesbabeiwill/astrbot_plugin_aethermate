@@ -345,6 +345,7 @@ function render(result){
   if($('work').hidden)tab='hub';
   $('roleLink').hidden=false;
   $('connectionResult').textContent='';
+  $('mediaStatus').textContent=s.qqMedia===1?'上次同步：'+mediaSupport(s):'本机尚未同步到附件支持。';
   $('who').textContent=s.role?roleName()+(s.enabled?'':' · 已暂停'):state.paired?'选择同行者':'未配对';
   const trouble=!$('deliveryChecks').hidden||!result.admin||!bots?.length||result.pairedBot&&!bots.includes(result.pairedBot);
   $('rail').querySelector('[data-tab=hub]').classList.toggle('trouble',!!trouble);
@@ -427,6 +428,18 @@ async function act(action,body={},done=null){
 for(const b of sections)b.onclick=()=>navigate(b.dataset.tab);
 $('roleLink').onclick=()=>navigate('hub');
 $('reload').onclick=async()=>(await discard(true))&&act('read');
+function mediaSupport(s){
+  return s.qqMedia!==1?'当前接口未开放附件。':s.qqGroupMedia===1?'接口支持管理员私聊和白名单群聊。':'接口仅支持管理员私聊。';
+}
+$('mediaCheck').onclick=()=>{
+  if(busy)return;
+  $('mediaStatus').textContent='';
+  return act('check_access',{},result=>{
+    const sync=result.qqMedia===1&&(state.settings.qqMedia!==1||result.qqGroupMedia===1&&state.settings.qqGroupMedia!==1);
+    $('mediaStatus').textContent=mediaSupport(result)+(sync?'请到「连接与角色」更新工坊列表。':'');
+    say('仅检查电子羊接口，未测试 QQ 收发或模型听音能力。');
+  });
+};
 $('checkAccess').onclick=()=>act('check_access',{},result=>{
   $('connectionResult').textContent=result.connected?'授权有效，工坊角色、预设和模型列表读取成功。':'授权有效，列表不完整，请检查工坊资源库和模型权限。';
   say('连接检查完成，没有发送聊天或调用模型。');
@@ -477,13 +490,22 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   if(['nearby','stream_minutes'].some(id=>!$(id).validity.valid))return say('群聊现场：请填写 0–200 条、0–10080 分钟的整数。',true);
   const social=Object.fromEntries(Object.keys(state.book.social).map(key=>[key,$(key).type==='checkbox'?$(key).checked:Number($(key).value)]));
   if(social.shared_recall&&(!social.recall||!social.nearby))return say('请在「互动设置 → 群友记忆」勾选「读取存档」，并在「群聊现场」设为 1–200 条。',true);
+  const mediaKeys=['files_enabled','audio_enabled','group_files_enabled','group_audio_enabled'];
+  for(const k of mediaKeys)data[k]=$(k).checked;
+  const newlyEnabled=mediaKeys.filter(k=>data[k]&&!state.book[k]);
+  const mediaConfirmed=newlyEnabled.length>0;
+  if(newlyEnabled.some(k=>k.startsWith('group_'))&&!state.settings.qqGroupMedia)return say('请更新工坊列表，确认服务支持群文件与语音。',true);
+  if(mediaConfirmed&&!state.settings.qqMedia)return say('请先更新工坊列表，确认服务支持文件与语音。',true);
   const vision={mode:$('visionMode').value,model:$('visionModel').value,recent:Number($('visionRecent').value),edge:Number($('visionEdge').value),prompt:$('visionPrompt').value.trim()};
   if(vision.mode==='separate'&&!vision.model)return say('请选择独立视觉模型。',true);
   const visionOn=social.see_admin||social.see_guest||social.see_group;
   const socialConfirmed=!!(social.nearby&&['stream_mode','stream_minutes'].some(k=>social[k]!==state.book.social[k]))||(visionOn&&Object.keys(vision).some(k=>vision[k]!==state.book.vision[k]))||['remember','recall','shared_recall','nearby','chance','see_admin','see_guest','see_group','see_reply'].some(key=>social[key]&&social[key]!==state.book.social[key]);
-  if(limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
+  if(mediaConfirmed||limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
     const scope=data.guests?`\n白名单：${access.friends?access.friends.split(',').length:0} 位好友、${access.groups?access.groups.split(',').length:0} 个群，${limits.guest===-1?'每日次数不限':'每日共用 '+limits.guest+' 次额度'}。`:'';
     const warnings=['开启的互动会使用你的电子羊余额。'+scope];
+    if((data.group_files_enabled||data.group_audio_enabled)&&data.guests)warnings.push('开启的群附件功能适用于所有白名单群，使用访客额度。文件和回复会公开发回原群，请先告知群友。');
+    if(newlyEnabled.some(k=>!k.startsWith('group_')))warnings.push('部分桥接的私聊附件走 HTTP 明文下载。');
+    if(mediaConfirmed)warnings.push('文件要求及所需正文交给电子羊和模型，不带角色记忆；启用音频后语音会随聊天上下文交给模型。请勿发送敏感资料。');
     if(unrestricted.length)warnings.push('取消每日上限：'+unrestricted.map(k=>limitTypes[k]).join('、')+'。开启后可能持续扣费，请留意余额。');
     if(shorter)warnings.push(guest_cooldown?`访客和群聊回复间隔缩短至 ${guest_cooldown} 秒。`:'访客和群聊不再设回复间隔，可能增加消费。');
     if(data.unsaid)warnings.push('未说出口的话：放弃第二次主动联系时不生成草稿。你回来时，下一次普通私聊可能给模型附上一句短提示。');
@@ -495,7 +517,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
     if(visionOn)warnings.push('仅所选范围的压缩图会交给电子羊及模型。'+$('visionInfo').textContent+(social.see_reply?'包括引用消息中的图片，可能来自其他人。':''));
     if(!await ask(warnings.join('\n'),'确认并保存'))return;
   }
-  return act('settings',{...data,access,vision,social,socialConfirmed,limits,limitsConfirmed,guest_cooldown,quiet_start:Number($('quietStart').value),quiet_end:Number($('quietEnd').value),minutes:Number($('minutes').value),unanswered_limit:Number($('unansweredLimit').value)});
+  return act('settings',{...data,access,mediaConfirmed,vision,social,socialConfirmed,limits,limitsConfirmed,guest_cooldown,quiet_start:Number($('quietStart').value),quiet_end:Number($('quietEnd').value),minutes:Number($('minutes').value),unanswered_limit:Number($('unansweredLimit').value)});
 };
 $('savePersonal').onclick=()=>act('personal',{nickname:$('nickname').value,rules:$('rules').value});
 $('addAlarm').onclick=async()=>await ask('届时调用一次模型提醒，按次计费。确认约定？')&&act('alarm',{at:$('when').value,text:$('alarmText').value,daily:$('daily').checked});
@@ -1542,7 +1564,7 @@ $('saveIdentity').onclick=()=>{
 const subpages={
   journal:{today:'今日手记',echo:'以太波动',schedule:'每日写作',library:'本机藏书'},
   memory:{overview:'总览与整理',notes:'长期记忆',feelings:'角色心事',people:'用户画像',browse:'记忆浏览',tags:'标签检索',knowledge:'群聊知识库',maintain:'备份与维护',all:'全部展开'},
-  life:{access:'私聊与群白名单',visitors:'群友记忆',scene:'群聊现场',chatter:'随机接话',vision:'聊天识图',pace:'防抖与气泡',initiative:'主动与免打扰',limits:'用量与限速',usage:'访客与清理',all:'全部展开'}
+  life:{access:'私聊与群白名单',visitors:'群友记忆',scene:'群聊现场',chatter:'随机接话',vision:'聊天识图',attachments:'文件与语音',pace:'防抖与气泡',initiative:'主动与免打扰',limits:'用量与限速',usage:'访客与清理',all:'全部展开'}
 };
 const selectedPane={journal:'today',memory:'overview',life:'access'};
 let previewLoaded=false,knowledgeDirty=false,noteKey='facts';
@@ -1708,6 +1730,7 @@ $('importCards').onclick=async()=>{
   }catch{say('请选择企鹅导出的记忆备份。',true);}
 };
 function renderVision(s,v){
+  for(const k of ['files_enabled','audio_enabled','group_files_enabled','group_audio_enabled'])$(k).checked=state.book[k]===true;
   $('visionMode').value=v.mode;$('visionEdge').value=v.edge;$('visionRecent').value=v.recent;$('visionPrompt').value=v.prompt;
   options('visionModel',[{id:'',name:'跟随聊天模型（兼容模式）'},...(s.models||[]).map(id=>({id,name:id}))],v.model);
   for(const o of $('visionMode').options)o.disabled=!s.qqVision&&o.value!=='legacy';

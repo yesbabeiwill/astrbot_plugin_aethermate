@@ -57,6 +57,19 @@ def incoming(raw, *, photos=False):
     return None
 
 
+def incoming_photos(raw):
+    parts=raw.get('message') if hasattr(raw,'get') else None
+    if not isinstance(parts,list):return None
+    # Keep the first four plus an overflow marker; never bill a truncated batch.
+    photos=[]
+    for part in parts:
+        if hasattr(part,'get') and part.get('type')=='image':
+            photo=incoming({'message':[part]},photos=True)
+            if photo:photos.append(photo)
+            if len(photos)>4:break
+    return {**photos[0],'more':photos[1:]} if photos else None
+
+
 def quoted_image(raw, messages):
     """Use only the direct Reply resolved by AstrBot; no history lookup or nested quotes."""
     parts = raw.get('message') if hasattr(raw, 'get') else None
@@ -71,9 +84,8 @@ def quoted_image(raw, messages):
             continue
         if not msg.chain:
             break
-        for item in msg.chain:
-            if isinstance(item, Image):
-                return {'file': item.file, 'url': item.url, 'quoted': True}
+        photos=[{'file':item.file,'url':item.url,'quoted':True} for item in msg.chain if isinstance(item,Image)][:5]
+        if photos:return {**photos[0],'more':photos[1:]}
         return None  # Resolved text-only quote.
     return {'quoted': True, 'unavailable': True}
 
