@@ -39,9 +39,12 @@ def links(raw, messages, text):
             if kind=='at':targets.append(str(data.get('qq','')))
             if kind=='reply' and data.get('id') is not None:reply=str(data['id'])
             if kind=='text' and isinstance(data.get('text'),str):plain.append(data['text'])
+            if kind=='markdown' and isinstance(data.get('content'),str):plain.append(data['content'])
     if targets:
         # Adapters may flatten structured mentions into text with account numbers.
         if plain:text=''.join(plain).strip()
+        elif reply and isinstance(parts,list) and any(hasattr(p,'get') and p.get('type')=='at' for p in parts):
+            text=''  # No question: never send the adapter's flattened @nickname(QQ) as the task.
         else:text=re.sub(r'@\s*(?:[0-9]+|all)\b','',text).strip()
     return tuple(dict.fromkeys(targets)),reply,text
 

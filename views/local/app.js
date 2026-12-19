@@ -503,7 +503,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   if(mediaConfirmed||limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
     const scope=data.guests?`\n白名单：${access.friends?access.friends.split(',').length:0} 位好友、${access.groups?access.groups.split(',').length:0} 个群，${limits.guest===-1?'每日次数不限':'每日共用 '+limits.guest+' 次额度'}。`:'';
     const warnings=['开启的互动会使用你的电子羊余额。'+scope];
-    if((data.group_files_enabled||data.group_audio_enabled)&&data.guests)warnings.push('开启的群附件功能适用于所有白名单群，使用访客额度。文件和回复会公开发回原群，请先告知群友。');
+    if((data.group_files_enabled||data.group_audio_enabled)&&data.guests)warnings.push('所有白名单群都能使用已开启的群附件功能。群友可以引用其他人在本群发的文件或语音交给模型，使用访客额度。结果全群可见，请先告知群友。');
     if(newlyEnabled.some(k=>!k.startsWith('group_')))warnings.push('部分桥接的私聊附件走 HTTP 明文下载。');
     if(mediaConfirmed)warnings.push('文件要求及所需正文交给电子羊和模型，不带角色记忆；启用音频后语音会随聊天上下文交给模型。请勿发送敏感资料。');
     if(unrestricted.length)warnings.push('取消每日上限：'+unrestricted.map(k=>limitTypes[k]).join('、')+'。开启后可能持续扣费，请留意余额。');

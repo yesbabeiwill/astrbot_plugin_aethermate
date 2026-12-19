@@ -276,13 +276,14 @@
 <div class="row"><h2>本机现场</h2><select id="sceneGroup" aria-label="白名单群"></select><button id="sceneStats">刷新统计</button><button id="scenePreview">查看上次带入</button></div>
 <div id="sceneNumbers" aria-live="polite"></div><p id="sceneHint"></p><ol id="sceneLines"></ol>
 </div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
+<p>在 QQ 点「回复」引用本群消息，再 @Bot 提问。可引用自己、其他群友和 Bot。只读取接入端能提供的内容，不支持播放视频。</p>
 <p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。随机接话间隔按群独立计算，不影响直接 @。访客和群聊共用每日额度。</p>
 <label class="check"><input type="checkbox" id="topic_gate">只在看到提问或邀请时随机接话</label>
 <p>本机按问号、「有人」「求推荐」等文字判断，不额外调用模型。不会限制直接 @Bot。</p>
 <details><summary>最近为什么接话或没接话？</summary><p>重新读取可刷新。只展示一小时内每个群最后一次普通消息判断，不记录正文。被 AstrBot 拦截的消息不会到达这里。</p><div id="groupDecisions"></div></details>
 </div><div data-pane="vision"><h2>聊天识图</h2><div class="row"><label class="check"><input id="see_admin" type="checkbox">管理员私聊</label><label class="check"><input id="see_guest" type="checkbox">访客私聊</label><label class="check"><input id="see_group" type="checkbox">白名单群聊</label></div>
 <label class="check"><input id="see_reply" type="checkbox">也看引用消息里的图片</label>
-<p>只在上面勾选的聊天范围内生效。新版原生模式一次最多看 4 张新图，支持防抖合并。新图优先，没有新图才看直接引用。每条历史只保留最后一张图。独立识图和兼容模式请单张发。拿不到引用图时，请直接发原图。</p>
+<p>只在上面勾选的聊天范围内生效。新版原生模式一次最多看 4 张新图，支持防抖合并。群聊引用并 @Bot 时，原生模式可同时看新图和引用图，共最多 4 张。单图模式优先看新图。每条历史只保留最后一张图。独立识图和兼容模式请单张发。拿不到引用图时，请直接发原图。</p>
 <div class="inset"><div class="pick"><label>看图方式<select id="visionMode"><option value="native">聊天模型直接看图</option><option value="separate">独立视觉模型</option><option value="legacy">兼容旧服务 · 缩略图描述</option></select></label>
 <label id="edgeLabel">清晰度<select id="visionEdge"><option value="640">节省 · 640</option><option value="1024">标准 · 1024</option><option value="1600">细节 · 1600</option></select></label>
 <label id="recentLabel">带上最近几张图 · 0–3<input type="number" min="0" max="3" id="visionRecent"></label></div>
@@ -298,8 +299,8 @@
 <label class="check"><input id="group_files_enabled" type="checkbox">允许群友阅读、修改、生成文件</label>
 <label class="check"><input id="group_audio_enabled" type="checkbox">允许群友发送语音条与音频文件</label>
 <p>需在「私聊与群白名单」添加群号并允许访客使用余额。群内共用访客额度，结果在原群公开。访客私聊不开放。</p>
-<p>先 @Bot 接收文件 或 @Bot 接收语音，再由本人在本群 60 秒内发一份对应附件。语音收到即处理；文件暂存后还需 @Bot 发下面的指令。生成新文件直接 @Bot 即可。</p></div>
-<div class="inset"><h3>文件指令</h3>
+<p><b>在本群点「回复」→ @Bot 说要求。</b><br>自己、群友、Bot 的消息都可引用。读文件、听语音需开启上方权限，不用提前发指令。</p></div>
+<div class="inset"><h3>私聊文件与通用指令</h3>
 <p>先发一份文件，再发下列任一要求。正文仅在本机内存暂存 5 分钟，发「取消文件」可提前清除。</p>
 <p>阅读文件 概括主要内容<br>修改文件 成品.docx 润色全文<br>生成文件 行程.md 写一份三日游计划（无需先发文件）</p>
 <p>接收 TXT、MD、CSV、JSON、DOCX（1 MiB、正文 2.4 万字以内），输出 TXT、MD 或简版 DOCX。只处理正文，不保留原排版。回传需要 QQ 桥接支持对应会话传文件，并能读取企鹅的临时目录。</p></div>
