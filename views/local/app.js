@@ -505,7 +505,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
     const warnings=['开启的互动会使用你的电子羊余额。'+scope];
     if((data.group_files_enabled||data.group_audio_enabled)&&data.guests)warnings.push('所有白名单群都能使用已开启的群附件功能。群友可以引用其他人在本群发的文件或语音交给模型，使用访客额度。结果全群可见，请先告知群友。');
     if(newlyEnabled.some(k=>!k.startsWith('group_')))warnings.push('部分桥接的私聊附件走 HTTP 明文下载。');
-    if(mediaConfirmed)warnings.push('文件要求及所需正文交给电子羊和模型，不带角色记忆；启用音频后语音会随聊天上下文交给模型。请勿发送敏感资料。');
+    if(mediaConfirmed)warnings.push('读文件、听语音会随角色聊天上下文交给电子羊和模型。私聊文件暂存 5 分钟，期间每轮普通文字聊天都附上全文并按用量计费，发「取消文件」结束。改稿和生成文件不带聊天记忆。请勿发送敏感资料。');
     if(unrestricted.length)warnings.push('取消每日上限：'+unrestricted.map(k=>limitTypes[k]).join('、')+'。开启后可能持续扣费，请留意余额。');
     if(shorter)warnings.push(guest_cooldown?`访客和群聊回复间隔缩短至 ${guest_cooldown} 秒。`:'访客和群聊不再设回复间隔，可能增加消费。');
     if(data.unsaid)warnings.push('未说出口的话：放弃第二次主动联系时不生成草稿。你回来时，下一次普通私聊可能给模型附上一句短提示。');
@@ -670,6 +670,7 @@ async function saveMemory(settingsOnly){
   if(!['historyCount','summaryEvery'].every(id=>$(id).value!==''&&$(id).reportValidity()))return say('近聊条数填 0–64，整理间隔填 2–32。',true);
   const policy={cycle:$('cycle').value,commit:$('commit').value==='apply',capture_cards:$('captureCards').checked,history_count:Number($('historyCount').value),summary_every:Number($('summaryEvery').value),use_memory:$('useMemory').checked,use_rules:$('useRules').checked,auto_summary:$('memoryAuto').checked};
   policy.use_profile=$('useProfile').checked;
+  policy.keep_recent=$('keepRecent').checked;
   policy.portrait_mode=$('portraitMode').value;
   policy.portrait_every=Number($('portraitEvery').value);
   if(policy.portrait_mode!=='independent'||!policy.capture_cards)policy.portrait_every=state.book.portrait_every||6;
@@ -684,7 +685,7 @@ async function saveMemory(settingsOnly){
   if(!policy.history_count)policy.auto_summary=false;
   if(!policy.use_memory)policy.commit=false;
   const confirmed=policy.auto_summary&&(!state.book.auto_summary||policy.commit!==state.book.palace.commit||policy.cycle!==state.book.palace.cycle);
-  if(confirmed&&!await ask('每次自动整理将一个窗口内的私聊原文和已启用的长期记忆一次交给电子羊，单独计费。'+(policy.commit?'将自动替换五栏摘要并让已归档原文退出近聊，可撤销最近一次。':'只生成待核对草稿。')))return;
+  if(confirmed&&!await ask('每次自动整理将一个窗口内的私聊原文和已启用的长期记忆一次交给电子羊，单独计费。'+(policy.commit?'将自动替换五栏摘要，可撤销最近一次。'+(policy.keep_recent?`仍会参考最近 ${policy.history_count} 条原文。`:'已归档原文退出近聊。'):'只生成待核对草稿。')))return;
   if(portraitConfirmed&&!await ask((policy.portrait_mode==='independent'?
     `每 ${policy.portrait_every} 轮额外付费调用 1 次，从近聊窗口中仅提交新发言。独立于自动整理，共用每日额外额度。`:
     '与摘要共用同一次模型请求，不增加请求次数，输出更多词条会增加用量。')+
@@ -1659,6 +1660,7 @@ function showPane(page){
 }
 function renderPalace(b,a){
   const p=b.palace;
+  $('keepRecent').checked=!!p.keep_recent;
   $('cycle').value=p.cycle;$('commit').value=p.commit?'apply':'draft';
   $('memoryNumbers').replaceChildren(...[['本机原文',a.total],['已归档',p.through],['待整理',a.eligible],['群友画像',state.members.length]].map(([label,n])=>{
     const item=make('div');item.append(make('strong',String(n)),make('span',label));return item;
@@ -1678,13 +1680,13 @@ function renderPalace(b,a){
 function cycleExample(){
   const n=Number($('historyCount').value),windowed=$('cycle').value==='window';
   $('summaryEvery').parentElement.hidden=windowed;
-  $('cycleExample').textContent=!n?'不读取近聊，不自动整理。':(windowed?`攒满 ${n} 条后整理`:`每 ${$('summaryEvery').value} 轮整理一次`)+`，一次提交最多 ${n} 条原文，不分批。`+($('commit').value==='apply'?'成功后从摘要继续，原文保留在本机。':'草稿不会改变对话，核对并保存后才启用。')+'免打扰、额度不足时不会强行整理。';
+  $('cycleExample').textContent=!n?'不读取近聊，不自动整理。':(windowed?`攒满 ${n} 条后整理`:`每 ${$('summaryEvery').value} 轮整理一次`)+`，一次提交最多 ${n} 条原文，不分批。`+($('commit').value==='apply'?($('keepRecent').checked?`成功后参考摘要和最近 ${n} 条原文。`:'成功后参考摘要和未归档的近聊。'):'草稿不会改变对话，核对并保存后才启用。')+'免打扰、额度不足时不会强行整理。';
 }
-for(const k of ['cycle','historyCount','summaryEvery','commit'])$(k).oninput=cycleExample;
+for(const k of ['cycle','historyCount','summaryEvery','commit','keepRecent'])$(k).oninput=cycleExample;
 function openDraft(){
   previewLoaded=true;editMemory(state.book.preview);dirty=true;
   if(selectedPane.memory!=='all')choosePane('memory','notes');
-  $('noteHint').textContent='正在核对草稿。保存后以这五栏作为新摘要，已整理原文不再重复附带。';
+  $('noteHint').textContent='正在核对草稿。保存后以这五栏作为新摘要，是否附带已整理的原文取决于「整理后仍带上最近对话」设置。';
   $('table').scrollIntoView({block:'center'});say('草稿尚未生效。'+(state.book.capture_feelings?'角色心事：'+state.book.feeling_status:'')+(state.book.capture_cards&&state.book.portrait_mode==='summary'?state.book.portrait_status||'':''));
 }
 $('undoArchive').onclick=async()=>!dirty&&await ask('恢复上一次归档前的记忆和近聊位置？将暂停自动整理。')&&act('undo_summary');

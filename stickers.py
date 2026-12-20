@@ -280,3 +280,50 @@ class Shelf:
             raise Unavailable('未知图库操作。')
         if scope == 'shared':
             await self.plugin.put_kv_data(self.shared_key, items)
+
+def failure_card(failure):
+    """Only the locally curated diagnostic text. No chat text or remote renderer."""
+    from PIL import ImageDraw, ImageFont
+    fonts = ['msyh.ttc', 'NotoSansCJK-Regular.ttc', 'SourceHanSansSC-Regular.otf',
+             'PingFang.ttc', 'wqy-zenhei.ttc', 'simsun.ttc']
+    try:
+        from pathlib import Path
+        from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+        fonts.insert(0, str(Path(get_astrbot_data_path()) / 'font.ttf'))
+    except ImportError:
+        pass
+    for name in fonts:
+        try:
+            body = ImageFont.truetype(name, 30)
+            if bytes(body.getmask('羊')) != bytes(body.getmask('鹅')):
+                break
+        except OSError:
+            continue
+    else:
+        raise OSError('no CJK font')
+    title = body.font_variant(size=40)
+    small = body.font_variant(size=24)
+    lines = ['']
+    for char in failure.hint:
+        if body.getlength(lines[-1] + char) > 832:
+            lines.append('')
+        lines[-1] += char
+    y = 168 + len(lines)*48
+    height = y + 60 + 42*len(failure.details)
+    picture = Image.new('RGB', (944, height), '#edf4f5')
+    draw = ImageDraw.Draw(picture)
+    draw.rounded_rectangle((12, 12, 932, height-12), radius=24, fill='white')
+    draw.text((52, 34), '南方度假企鹅   /   回复诊断', font=small, fill='#196b72')
+    draw.text((890, 34), '未自动重试', font=small, fill='#526a77', anchor='ra')
+    draw.text((52, 80), failure.title, font=title, fill='#193548', stroke_width=1)
+    for i, line in enumerate(lines):
+        draw.text((52, 150 + 48*i), line, font=body, fill='#284353')
+    draw.line((52, y, 892, y), fill='#d3e2e6', width=2)
+    for i, detail in enumerate(failure.details):
+        font = small
+        while font.getlength(detail) > 832 and font.size > 14:
+            font = font.font_variant(size=font.size-1)
+        draw.text((52, y+20+42*i), detail, font=font, fill='#196b72' if not i else '#526a77')
+    out = io.BytesIO()
+    picture.save(out, 'PNG')
+    return out.getvalue()

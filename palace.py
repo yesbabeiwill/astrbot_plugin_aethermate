@@ -9,7 +9,7 @@ CAP = 512
 
 
 def defaults():
-    return dict(through=0, pending_end=0, pending_target=0, cycle='window', commit=False,
+    return dict(through=0, pending_end=0, pending_target=0, cycle='window', commit=False, keep_recent=False,
                 paused=False, evicted=0, previous=None)
 
 
@@ -43,7 +43,10 @@ def apply(book, table):
 
 
 def chat_lines(book):
-    start=book.get('palace',{}).get('through',0) if book.get('use_memory') else 0
+    # Only the reply window can cross the archive cursor. source() and due()
+    # must still count new rows only, even immediately after an auto-commit.
+    p=book.get('palace',{})
+    start=p.get('through',0) if book.get('use_memory') and not p.get('keep_recent') else 0
     return book['lines'][start:]
 
 
@@ -78,7 +81,7 @@ def stamps(scope,state,b,access,limits):
     # Never reuse a stamp after switching the binding, account, role or selected model.
     scope=stamp(scope,state.get('role'),state.get('model'),state.get('enabled'),state.get('role_presets'))
     policy=[b[k] for k in ('capture_feelings','capture_cards','portrait_mode','portrait_every','history_count','summary_every','use_memory','use_rules','auto_summary','use_profile')]
-    policy.extend(b['palace'][k] for k in ('cycle','commit'))
+    policy.extend(b['palace'][k] for k in ('cycle','commit','keep_recent'))
     life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','unanswered_limit','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
     return dict(scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
                 settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('debounce'),state.get('guest_cooldown'),
