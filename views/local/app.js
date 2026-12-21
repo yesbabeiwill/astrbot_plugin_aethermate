@@ -176,6 +176,9 @@ function renderExtra(s,b,hours,meter){
   $('casualBubbles').disabled=$('bubbleMax').disabled=!b.split;
   $('guestCooldown').value=s.guest_cooldown??0;
   $('penguinOnly').checked=!!s.penguin_only;
+  const version=s.roles?.find(r=>r.id===s.role)?.groupVersion;
+  $('groupCardPanel').hidden=!version;
+  $('groupCard').checked=!!version&&s.group_roles?.[s.role]===version;
   $('limits').replaceChildren();
   for(const [key,title] of Object.entries(limitTypes)){
     $('limits').append(limitField('limit_'+key,`${title} · 已用 ${meter?.used[key]??0} 次`,meter?.limits[key]??0,limitDefaults[key],0));
@@ -334,6 +337,15 @@ let historyReady=false;
 function render(result){
   cancelProfileRead();
   if('bots' in result)bots=result.bots;
+  const changed=state&&state.botKey!==result.botKey;
+  if(changed){
+    tab='hub';pickedDay=heartID=probe=null;profileKey='';profile=null;resetFilters();
+    $('profileScope').replaceChildren();shelfRequest++;shelfRole='';shelfStart=0;shelfRows=[];
+    $('search').value='';$('sceneGroup').replaceChildren();
+  }
+  const links=result.connections||[];
+  $('botPanel').hidden=!links.length;
+  options('botPicker',links.map(x=>({id:x.id,name:`Bot ${x.bot} · ${x.platform||''} · ${x.paired?x.code||'已授权':'未连接'}`})),result.botKey);
   showConnection(result);
   if(state?.settings.role!==result.settings.role||state?.today!==result.today)pickedDay=null;
   if(!tab)tab=result.settings.enabled&&result.settings.role&&result.paired?'trail':'hub';
@@ -346,11 +358,11 @@ function render(result){
   $('roleLink').hidden=false;
   $('connectionResult').textContent='';
   $('mediaStatus').textContent=s.qqMedia===1?'上次同步：'+mediaSupport(s):'本机尚未同步到附件支持。';
-  $('who').textContent=s.role?roleName()+(s.enabled?'':' · 已暂停'):state.paired?'选择同行者':'未配对';
+  $('who').textContent=(links.length>1?'Bot '+links.find(x=>x.id===state.botKey)?.bot+' · ':'')+(s.role?roleName()+(s.enabled?'':' · 已暂停'):state.paired?'选择同行者':'未配对');
   const trouble=!$('deliveryChecks').hidden||!result.admin||!bots?.length||result.pairedBot&&!bots.includes(result.pairedBot);
   $('rail').querySelector('[data-tab=hub]').classList.toggle('trouble',!!trouble);
   $('active').textContent=s.role?(s.enabled?'已启用':'已暂停')+' · '+(b.nickname||s.roles?.find(r=>r.id===s.role)?.name||'角色不可用'):'已配对 · 尚未启用角色';
-  options('role',(s.roles||[]).map(r=>({id:r.id,name:r.name+(r.timeline?' · '+r.timeline:'')})),s.role);
+  options('role',(s.roles||[]).map(r=>({id:r.id,name:r.name+(r.timeline?' · '+r.timeline:'')+(r.groupVersion?' · 自用':'')})),s.role);
   options('model',(s.models||[]).map(id=>({id,name:id})),s.model);
   if(s.model&&!s.models?.includes(s.model))$('model').value='';
   presetOptions(s);
@@ -366,6 +378,8 @@ function render(result){
   for(const [key,value] of Object.entries(b.social)){
     if(typeof value==='boolean')$(key).checked=value;else $(key).value=value;
   }
+  $('groupAuto').checked=!!b.social.group_target;
+  syncGroupPlan();
   syncSharedRecall();
   options('sceneGroup',result.access.groups.map(id=>({id,name:'群 '+id})),$('sceneGroup').value);
   resetScene();
@@ -403,7 +417,7 @@ async function act(action,body={},done=null){
   say('处理中…');
   try{
     const readOnly=['member_read','card_search','journal_read','gallery_page','check_access','card_backup'].includes(action);
-    const request={action,revision:state?.revision,scopeStamp:state?.forms?.scope,formStamp:state?.forms?.[readOnly?'scope':action],...body};
+    const request={action,botKey:state?.botKey??'',revision:state?.revision,scopeStamp:state?.forms?.scope,formStamp:state?.forms?.[readOnly?'scope':action],...body};
     let result=await bridge.apiPost('desk',request);
     if(action==='select'&&result.ok&&result.restorePrompt){
       const name=$('role').selectedOptions[0].textContent;
@@ -427,6 +441,11 @@ async function act(action,body={},done=null){
 
 for(const b of sections)b.onclick=()=>navigate(b.dataset.tab);
 $('roleLink').onclick=()=>navigate('hub');
+$('botPicker').onchange=async()=>{
+  const botKey=$('botPicker').value;
+  $('botPicker').value=state.botKey;
+  if(!busy&&botKey!==state.botKey&&await discard(true))await act('read',{botKey});
+};
 $('reload').onclick=async()=>(await discard(true))&&act('read');
 function mediaSupport(s){
   return s.qqMedia!==1?'当前接口未开放附件。':s.qqGroupMedia===1?'接口支持管理员私聊和白名单群聊。':'接口仅支持管理员私聊。';
@@ -467,6 +486,11 @@ function showSpeed(){
 }
 $('typingSpeed').oninput=showSpeed;
 $('split').onchange=()=>{showSpeed();$('casualBubbles').disabled=$('bubbleMax').disabled=!$('split').checked;};
+function syncGroupPlan(){
+  $('groupPlan').hidden=!$('groupAuto').checked;
+  if(!$('groupAuto').checked&&!$('group_minutes').checkValidity())$('group_minutes').value=state.book.social.group_minutes;
+}
+$('groupAuto').onchange=syncGroupPlan;
 $('saveAccess').onclick=$('settings').onclick=async()=>{
   if([...$('life').querySelectorAll('input[type=number]')].some(i=>!i.disabled&&(!i.value||!i.reportValidity())))return say('请检查间隔和每日上限。',true);
   const data=Object.fromEntries(Object.entries(flags).map(([id,key])=>[key,$(id).checked]));
@@ -475,6 +499,9 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   data.bubble_max=data.split?Number($('bubbleMax').value):state.book.bubble_max;
   const limits=Object.fromEntries(Object.keys(limitTypes).map(key=>[key,$('limit_'+key+'_free').checked?-1:Number($('limit_'+key).value)]));
   const guest_cooldown=Number($('guestCooldown').value);
+  const version=state.settings.roles?.find(r=>r.id===state.settings.role)?.groupVersion;
+  if(version)data.groupRoleVersion=$('groupCard').checked?version:null;
+  const shareCard=data.groupRoleVersion&&state.settings.group_roles?.[state.settings.role]!==version;
   data.penguin_only=$('penguinOnly').checked;
   const unrestricted=Object.keys(limitTypes).filter(k=>limits[k]===-1&&state.meter.limits[k]!==-1);
   const shorter=guest_cooldown<(state.settings.guest_cooldown??0),limitsConfirmed=shorter||unrestricted.length>0;
@@ -488,7 +515,9 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   }
   if(data.guests&&!access.friends&&!access.groups)return say('请填写好友 QQ 号或群号，或取消勾选允许访客。',true);
   if(['nearby','stream_minutes'].some(id=>!$(id).validity.valid))return say('群聊现场：请填写 0–200 条、0–10080 分钟的整数。',true);
-  const social=Object.fromEntries(Object.keys(state.book.social).map(key=>[key,$(key).type==='checkbox'?$(key).checked:Number($(key).value)]));
+  const target=$('groupAuto').checked?$('group_target').value.trim():'';
+  if($('groupAuto').checked&&(!target||!access.groups.split(',').includes(target)||!data.guests))return say('群聊接话：请先允许访客回复，填写一个白名单群号，或关闭群主动消息。',true);
+  const social=Object.fromEntries(Object.keys(state.book.social).map(key=>[key,key==='group_target'?target:$(key).type==='checkbox'?$(key).checked:Number($(key).value)]));
   if(social.shared_recall&&(!social.recall||!social.nearby))return say('请在「互动设置 → 群友记忆」勾选「读取存档」，并在「群聊现场」设为 1–200 条。',true);
   const mediaKeys=['files_enabled','audio_enabled','group_files_enabled','group_audio_enabled'];
   for(const k of mediaKeys)data[k]=$(k).checked;
@@ -499,10 +528,13 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   const vision={mode:$('visionMode').value,model:$('visionModel').value,recent:Number($('visionRecent').value),edge:Number($('visionEdge').value),prompt:$('visionPrompt').value.trim()};
   if(vision.mode==='separate'&&!vision.model)return say('请选择独立视觉模型。',true);
   const visionOn=social.see_admin||social.see_guest||social.see_group;
-  const socialConfirmed=!!(social.nearby&&['stream_mode','stream_minutes'].some(k=>social[k]!==state.book.social[k]))||(visionOn&&Object.keys(vision).some(k=>vision[k]!==state.book.vision[k]))||['remember','recall','shared_recall','nearby','chance','see_admin','see_guest','see_group','see_reply'].some(key=>social[key]&&social[key]!==state.book.social[key]);
-  if(mediaConfirmed||limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
+  const socialConfirmed=!!(social.nearby&&['stream_mode','stream_minutes'].some(k=>social[k]!==state.book.social[k]))||(visionOn&&Object.keys(vision).some(k=>vision[k]!==state.book.vision[k]))||['remember','recall','shared_recall','nearby','chance','bot_chance','group_target','see_admin','see_guest','see_group','see_reply'].some(key=>social[key]&&social[key]!==state.book.social[key]);
+  if(shareCard||mediaConfirmed||limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
     const scope=data.guests?`\n白名单：${access.friends?access.friends.split(',').length:0} 位好友、${access.groups?access.groups.split(',').length:0} 个群，${limits.guest===-1?'每日次数不限':'每日共用 '+limits.guest+' 次额度'}。`:'';
     const warnings=['开启的互动会使用你的电子羊余额。'+scope];
+    if(social.bot_chance)warnings.push(`当前 Bot 有 ${social.bot_chance}% 的机会接其他本机 Bot 的话。每个方向分别计数，多只 Bot 可能连续调用模型。`);
+    if(target)warnings.push(`当前角色会在群 ${target} 主动发言，约每 ${social.group_minutes} 分钟一次。`);
+    if(shareCard)warnings.push('这张自用卡的正文将用于当前 Bot 的白名单群，群友可能从回复中了解卡内设定。确认已检查并同意使用？');
     if((data.group_files_enabled||data.group_audio_enabled)&&data.guests)warnings.push('所有白名单群都能使用已开启的群附件功能。群友可以引用其他人在本群发的文件或语音交给模型，使用访客额度。结果全群可见，请先告知群友。');
     if(newlyEnabled.some(k=>!k.startsWith('group_')))warnings.push('部分桥接的私聊附件走 HTTP 明文下载。');
     if(mediaConfirmed)warnings.push('读文件、听语音会随角色聊天上下文交给电子羊和模型。私聊文件暂存 5 分钟，期间每轮普通文字聊天都附上全文并按用量计费，发「取消文件」结束。改稿和生成文件不带聊天记忆。请勿发送敏感资料。');
@@ -556,7 +588,7 @@ $('saveGallery').onclick=async()=>{
 };
 const galleryNote=text=>{$('galleryStatus').textContent=text;};
 async function shelfRequestApi(action,body={}){
-  const result=await bridge.apiPost('desk',{action,scope:$('shelfScope').value,revision:state.revision,...body});
+  const result=await bridge.apiPost('desk',{action,botKey:state.botKey,scope:$('shelfScope').value,revision:state.revision,...body});
   if(!result.ok)throw new Error(result.error||'请重新读取图库。');
   return result;
 }
@@ -1612,7 +1644,7 @@ function choosePane(page,name){
 let readQueue=Promise.resolve(),profileRead=null;
 function readLocalProfile(current,data){
   const request=readQueue.then(()=>current()?bridge.apiPost('desk',{
-    ...data,revision:state.revision,scopeStamp:state.forms.scope,formStamp:state.forms.scope
+    ...data,botKey:state.botKey,revision:state.revision,scopeStamp:state.forms.scope,formStamp:state.forms.scope
   }):null);
   readQueue=request.catch(()=>{});
   return request;
@@ -1861,7 +1893,7 @@ async function tourGo(i){
   tourSaving=true;
   try{
     if(tourFirst){
-      const r=await bridge.apiPost('desk',{action:'guide_progress',step:end?-1:i,port:Number(port.value)});
+      const r=await bridge.apiPost('desk',{action:'guide_progress',botKey:state?.botKey??'',step:end?-1:i,port:Number(port.value)});
       if(!r.ok)throw Error(r.error||'暂时无法保存进度。');
     }
     if(end){

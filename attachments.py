@@ -172,6 +172,7 @@ async def resolve_quote(event,group,sender,ref):
     uid=str(raw.get('user_id') or author.get('user_id'))
     if not re.fullmatch(r'[1-9][0-9]{3,19}',uid) or str(author.get('user_id',uid))!=uid:return None
     if ref['author'] and ref['author']!=uid:return None
+    if ref.get('other_target') and uid==bot:return dict(skip=True)
     parts=raw.get('message')
     item=attachment(raw,[])
     photos=[]

@@ -11,12 +11,13 @@ from . import crystals
 
 def defaults():
     return dict(remember=False, recall=False, shared_recall=False, group_count=16, guest_count=16, nearby=0, stream_mode=0, stream_minutes=10, chance=0, gap=10, quote=0,
-                topic_gate=False, see_admin=False, see_guest=False, see_group=False, see_reply=False)
+                bot_chance=0, group_target='', group_minutes=120, topic_gate=False, see_admin=False, see_guest=False, see_group=False, see_reply=False)
 
 
 def policy(raw):
     check(isinstance(raw,dict) and set(raw)==set(defaults()), '请重新读取群聊设置。')
-    for key,low,high in [('group_count',0,64),('guest_count',0,64),('nearby',0,200),('stream_minutes',0,10080),('stream_mode',0,2),('chance',0,100),('gap',1,1440),('quote',0,100)]:
+    check(isinstance(raw['group_target'],str) and (not raw['group_target'] or re.fullmatch(r'[1-9][0-9]{3,19}',raw['group_target'])), '请填写一个白名单群号。')
+    for key,low,high in [('bot_chance',0,100),('group_minutes',3,10080),('group_count',0,64),('guest_count',0,64),('nearby',0,200),('stream_minutes',0,10080),('stream_mode',0,2),('chance',0,100),('gap',1,1440),('quote',0,100)]:
         check(type(raw[key]) is int and low<=raw[key]<=high,'请检查接话概率、冷却时间、引用概率和群聊条数。')
     for key in ('remember','recall','shared_recall','topic_gate','see_admin','see_guest','see_group','see_reply'):
         check(type(raw[key]) is bool)

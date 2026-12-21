@@ -22,6 +22,10 @@
 <div id="content">
 <p class="inset" id="activation" role="status" hidden></p>
 <div id="hub">
+<div class="inset" id="botPanel" hidden>
+<label>当前管理的 Bot<select id="botPicker"></select></label>
+<p>最多同时连接 3 个 Bot。切换只影响本页，不会暂停其他 Bot。添加新 Bot：用管理员 QQ 私聊另一个 Bot 发「同行配对」，选择「新增 Bot」，授权后回同一私聊发「同行连接」，再点「重新读取」。</p>
+</div>
 <section id="setup" hidden>
 <div class="row"><h2 id="active">选择同行者</h2><button id="refresh" class="text">更新工坊列表</button></div>
 <div class="pick"><label>工坊角色<select id="role"></select></label><label>工坊预设<select id="preset"></select></label><label>电子羊模型<select id="model"></select></label><button id="select">保存并启用</button></div>
@@ -76,7 +80,7 @@
 <p>点「创建节点」或「保存修改」，回到列表确认开关已启用，再点右上角「保存」。节点计数不代表已连接。在 AstrBot「数据与日志 → 日志」可查 <code>aiocqhttp(OneBot v11) 适配器已连接</code>，多个入口时须再核对 Bot。保持两个程序和 Bot 在线。</p>
 <h3>4　先免费自检，再授权电子羊</h3>
 <ol><li>打开 AstrBot → 南方度假企鹅，点「重新读取」。核对管理员和当前 Bot。用<b>管理员 QQ 私聊 Bot</b>，只发 <code>同行自检</code>。收到带两个正确号码的回复，才算收发成功。自检不消耗电子羊余额。</li>
-<li>在同一私聊发 <code>同行配对</code>，打开自己刚收到的链接，登录电子羊，核对设备码并授权。五分钟内在同一私聊发 <code>同行连接</code>。不要转发链接。授权长期有效，可在工坊取消。</li>
+<li>在同一私聊发 <code>同行配对</code>，打开自己刚收到的链接，登录电子羊，核对设备码并授权。五分钟内在同一私聊发 <code>同行连接</code>。不要转发链接。授权长期有效，可在工坊按编号取消。多个 Bot 分别配对，新增时选择「新增 Bot」。</li>
 <li>在电子羊工坊把角色加入资源库，再回本机企鹅「连接与角色 → 重新读取 → 选择角色和模型 → 保存并启用」。普通聊天会按模型用量计费。</li></ol>
 <h3>5　让角色在私聊里发表情包（可选）</h3>
 <p>在本机「表情包」里导入图片，写一句描述，比如“猫咪捧着爱心，害羞地表达好感”。也可以确认计费后用支持视觉的当前模型补全空白描述。打开自主发表情并保存，角色会根据对话自己决定是否配图。平时只发送候选描述，不上传图库。只有确认识图才发送选中的缩略图。</p>
@@ -256,7 +260,11 @@
 <label>群聊白名单 · QQ 群号<textarea rows="3" id="groups" placeholder="留空不回群聊" spellcheck="false"></textarea></label>
 </div>
 <label class="check"><input type="checkbox" id="guests">允许当前角色回复白名单访客和群聊，使用我的余额</label>
-<p>名单各角色共用，回复开关按角色保存。默认只回 @ Bot 和已开启的戳一戳。群成员没有私聊权限。访客不读管理员记忆。</p>
+<div id="groupCardPanel" class="inset" hidden>
+<label class="check"><input type="checkbox" id="groupCard">允许当前自用人设卡在白名单群里回复</label>
+<p>不会发布到工坊。卡内设定可能在群里被提及，请先检查正文。仅限当前版本，不适用于访客私聊，不带入管理员私聊、光之战士模板或私人世界书。</p>
+</div>
+<p>名单仅由当前 Bot 的各角色共用，回复开关按角色保存。默认只回 @ Bot 和已开启的戳一戳。群成员没有私聊权限。访客不读管理员记忆。</p>
 <label class="check"><input type="checkbox" id="penguinOnly">只让企鹅回复，阻止 AstrBot 默认 AI 接话</label>
 <p>仅对当前配对的 Bot 生效，所有角色共用。白名单外、暂停同行或关闭访客回复时，默认 AI 也不接话。其他插件仍可处理指令。</p>
 <div id="accessWarnings" class="delivery-warning" hidden></div>
@@ -277,11 +285,20 @@
 <details><summary>能听到哪些内容？</summary><p>仅限开启后 AstrBot 交给企鹅的消息。「企鹅互动」包括 @ 企鹅的发言和企鹅的回复。「完整现场」还会记录群友互相 @ 的发言，企鹅不会因此抢答。每群独立，保存互动设置、换角色或重启会清空现场，不回捞。完整现场每条文字取前 360 字，其他模式取前 120 字；过滤敏感内容，过长优先保留最近的消息。识图只复用已有描述，不为旁听额外识图。</p><p>请先告知群友。现场只缓存在本机，回复时会把选中的内容交给模型，条数越多可能越贵。群友的公开记忆需在「群友记忆」另开。</p></details>
 <div class="row"><h2>本机现场</h2><select id="sceneGroup" aria-label="白名单群"></select><button id="sceneStats">刷新统计</button><button id="scenePreview">查看上次带入</button></div>
 <div id="sceneNumbers" aria-live="polite"></div><p id="sceneHint"></p><ol id="sceneLines"></ol>
-</div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
+</div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>群友普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
 <p>在 QQ 点「回复」引用本群消息，再 @Bot 提问。可引用自己、其他群友和 Bot。只读取接入端能提供的内容，不支持播放视频。</p>
-<p>接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。随机接话间隔按群独立计算，不影响直接 @。访客和群聊共用每日额度。</p>
+<p>群友接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。随机接话间隔按群独立计算，不影响直接 @。访客和群聊共用每日额度。</p>
 <label class="check"><input type="checkbox" id="topic_gate">只在看到提问或邀请时随机接话</label>
 <p>本机按问号、「有人」「求推荐」等文字判断，不额外调用模型。不会限制直接 @Bot。</p>
+<div class="inset">
+<h3>Bot 互动</h3>
+<p>以下两项遵守免打扰，使用访客额度，每只 Bot 的调用分别计费。</p>
+<label>Bot 之间接话概率 · %<input id="bot_chance" type="number" min="0" max="100" required></label>
+<p>当前 Bot 接其他本机企鹅的话。0 不接，100 每次符合条件都接，不影响群友 @。同群每个方向最多接 2 次，群友再次发言后重新计数。</p>
+<label class="check"><input type="checkbox" id="groupAuto">让当前角色主动在群里发消息</label>
+<div class="pick social" id="groupPlan" hidden><label>指定一个白名单群号<input id="group_target" type="text" inputmode="numeric" maxlength="20"></label><label>大约每几分钟 · 3–10080<input id="group_minutes" type="number" min="3" max="10080" required></label></div>
+<p>主动发言时间会前后浮动。想接着群里的话题聊，请在「群聊现场」设置最近条数。连续无人回应时，按「主动消息」里的次数暂停，群聊与私聊分开计数。</p>
+</div>
 <details><summary>最近为什么接话或没接话？</summary><p>重新读取可刷新。只展示一小时内每个群最后一次普通消息判断，不记录正文。被 AstrBot 拦截的消息不会到达这里。</p><div id="groupDecisions"></div></details>
 </div><div data-pane="vision"><h2>聊天识图</h2><div class="row"><label class="check"><input id="see_admin" type="checkbox">管理员私聊</label><label class="check"><input id="see_guest" type="checkbox">访客私聊</label><label class="check"><input id="see_group" type="checkbox">白名单群聊</label></div>
 <label class="check"><input id="see_reply" type="checkbox">也看引用消息里的图片</label>

@@ -1,5 +1,6 @@
 """OneBot QQ transport. Local-only records and controls; remote inference."""
 import asyncio
+from copy import copy
 import hashlib
 import json
 import ipaddress
@@ -318,7 +319,7 @@ def resume_notice(book, access, cooldown):
         ('发表说说',book['zone']['publish']),('空间回复',book['zone']['reply']),
         ('空间评论',book['zone']['comment']),('空间点赞',book['zone']['like']),
         ('表情包收集',book['gallery']['collect']),('识图',any(social[k] for k in ('see_admin','see_guest','see_group'))),
-        ('访客回复',book['guests']),('群聊接话',social['chance']),('群友存档',social['remember'] or social['recall']),
+        ('访客回复',book['guests']),('群聊接话',social['chance'] or social['bot_chance']),('群主动消息',social['group_target']),('群友存档',social['remember'] or social['recall']),
         ('同群公共发言',social['nearby']),('多人记忆',social['shared_recall'])) if on]
     if not active:return ''
     notice='将恢复：'+'、'.join(active)+'。'
@@ -480,6 +481,10 @@ def private_memory(book,text,lore):
     return memory
 
 
+def group_version(state):
+    return next((r.get('groupVersion') for r in state.get('roles',[]) if r['id']==state.get('role')),None)
+
+
 async def generate(state, book, kind, text='', audience=None, *, sent_at=None, owner_rows=None, scheduled=None, lore='', choices=None, echo=None, writing=False, image=None, pictures=None, images=None, audio=None, document=None):
     original_prompt = text
     # Explicit wire allowlist: never serialize the local record, sender, origin or QQ IDs.
@@ -532,6 +537,11 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, o
         body['scheduledAt']=scheduled.astimezone().isoformat()
     if audience:
         body['audience'] = audience
+        if audience=='group' and kind=='chat':
+            version=group_version(state)
+            if version:
+                check(state.get('group_roles',{}).get(state['role'])==version, '请在互动设置允许这张自用卡用于群聊。')
+                body['groupRoleVersion']=version
     if kind == 'initiative':
         # QQ API accepts only initial (0) or follow-up (1). Keep the count in the local book.
         body['unanswered'] = int(book['unanswered'] > 0)
@@ -617,6 +627,21 @@ class Aethermate(Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context)
         self.config = config if config is not None else {}
+        self._root = self
+        self._children = {}
+        self._registry_lock = asyncio.Lock()
+        self._pair_lock = asyncio.Lock()
+        self._registry_owner = None
+        self._init_runtime('')
+        context.register_web_api('/'+PLUGIN+'/desk', self.page, ['POST'], '本机编辑器')
+
+    def _init_runtime(self, key):
+        # Only context, the KV backend and the routing table are shared across Bots.
+        self._key = key
+        self._login = None
+        self.peer_turns = {}
+        self.group_unanswered = {}
+        self.group_due = None
         self.busy = ChatGate()
         self.dialogs = WeakValueDictionary()
         self.group_sends = WeakValueDictionary()
@@ -643,10 +668,68 @@ class Aethermate(Star):
         self.initiating = False
         self.revision = secrets.token_hex(12)
         self.notice = ''
-        context.register_web_api('/'+PLUGIN+'/desk', self.page, ['POST'], '本机编辑器')
 
     async def initialize(self):
-        self.worker = asyncio.create_task(self.clock())
+        await self._registry()
+        for runtime in (self, *self._children.values()):
+            if not runtime.worker:
+                runtime.worker = asyncio.create_task(runtime.clock())
+
+    async def _registry(self, create=None):
+        # Preserve local-v3 unchanged for the original Bot. Index only additional
+        # bindings, not tokens or QQ identities. Never create from ordinary traffic.
+        owner = self.owner
+        async with self._registry_lock:
+            index = 'bots-v1:' + digest(owner)
+            if self._registry_owner != owner:
+                for child in self._children.values():
+                    await child.terminate()
+                self._children.clear()
+                keys = await self.get_kv_data(index, []) or []
+                for key in keys:
+                    if isinstance(key,str) and re.fullmatch('[a-f0-9]{64}',key) and key not in self._children:
+                        await self._attach(key)
+                for runtime in (self,*self._children.values()):
+                    saved = await runtime.get_kv_data(runtime.state_key,{}) or {}
+                    runtime._login = saved.get('bot') if saved.get('token') else None
+                self._registry_owner = owner
+            if create and create not in self._children:
+                await self.put_kv_data(index, [*self._children, create])
+                await self._attach(create)
+
+    async def _attach(self, key):
+        # No second Star registration. Each child has separate locks, queues,
+        # short-term buffers, access lists, editor revision and scheduled work.
+        child = copy(self)
+        child._init_runtime(key)
+        child.config = await self.get_kv_data('access-v1:'+key, {}) or {}
+        self._children[key] = child
+        if self.worker and not self.unloaded:
+            child.worker = asyncio.create_task(child.clock())
+
+    async def _route(self, event, binding, pairing):
+        if self._registry_owner != self.owner:
+            await self._registry()
+        runtime = self._children.get(binding)
+        if pairing:
+            # Count outstanding five-minute codes too. Expired/revoked slots can
+            # be reused without deleting any character books or old bindings.
+            occupied = 0
+            for bot in (self,*self._children.values()):
+                link = await bot.state()
+                if link.get('binding')!=binding and (link.get('token') or
+                        link.get('pending') and link.get('pair_until',0)>datetime.now().timestamp()):
+                    occupied += 1
+            if occupied>=3:
+                event.stop_event()
+                await event.send(event.plain_result('最多同时连接 3 个 Bot。请先取消一个授权并向旧 Bot 发「同行状态」刷新，或等未完成的配对码过期。'))
+                return
+        if runtime is None and pairing and event.get_message_str().strip().removeprefix('/').strip()=='同行配对':
+            primary = await self.state()
+            if primary.get('binding') not in (None,binding):
+                await self._registry(binding)
+                runtime = self._children[binding]
+        await (runtime or self)._receive(event)
 
     def guest_deadline(self, state, scope):
         return self.guest_deadlines.get(scope, 0) if state.get('guest_cooldown',0) else 0
@@ -733,6 +816,9 @@ class Aethermate(Star):
 
     async def terminate(self):
         self.unloaded=True
+        if self is self._root:
+            for child in list(self._children.values()):
+                await child.terminate()
         self.cancel_burst()
         if self.worker:
             self.worker.cancel()
@@ -743,7 +829,7 @@ class Aethermate(Star):
 
     @property
     def owner(self):
-        return str(self.config.get('owner_qq', '')).strip()
+        return str(self._root.config.get('owner_qq', '')).strip()
 
     def touch(self):
         self.revision = secrets.token_hex(12)
@@ -751,18 +837,30 @@ class Aethermate(Star):
     @property
     def status_key(self):
         # A local admin preference, separate from role data and account pairing.
-        return 'private-status:'+digest(self.owner)
+        return 'private-status:'+(self._key or digest(self.owner))
 
     async def status_allowed(self):
         return await self.get_kv_data(self.status_key, False) is True
 
     async def state(self):
-        return await self.get_kv_data('local-v3:'+digest(self.owner), {}) or {}
+        state = await self.get_kv_data(self.state_key, {}) or {}
+        if self._key and state:
+            check(state.get('binding') == self._key == digest(state.get('platform'),state.get('bot'),self.owner), 'Bot 绑定已变化，请重新读取。')
+        return state
+
+    @property
+    def state_key(self):
+        return 'bot-v1:'+self._key if self._key else 'local-v3:'+digest(self.owner)
 
     async def save_state(self, state):
         self.cancel_burst()
         self.next_zone=0
-        await self.put_kv_data('local-v3:'+digest(self.owner), state)
+        if state.get('platform') and state.get('bot'):
+            check(state.get('binding') == digest(state['platform'],state['bot'],self.owner), '管理员已变化，请重新配对。')
+        check(not self._key or self._key == state.get('binding'))
+        await self.put_kv_data(self.state_key, state)
+        self._login = state.get('bot') if state.get('token') else None
+        self.group_due = None
         self.notice = ''
         self.visitors.clear()
         self.photos.clear()
@@ -788,6 +886,7 @@ class Aethermate(Star):
         state.pop('qqPortrait',None)
         state.pop('qqMedia',None)
         state.pop('qqGroupMedia',None)
+        state.pop('connectionCode',None)
         state.update(options)
         await self.save_state(state)
 
@@ -995,6 +1094,17 @@ class Aethermate(Star):
     @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE | filter.EventMessageType.GROUP_MESSAGE, priority=100)
     async def on_qq(self, event: AstrMessageEvent):
+        if self.unloaded or event.get_platform_name() != 'aiocqhttp':return
+        owner, bot = self.owner, str(event.get_self_id())
+        if not all(re.fullmatch(r'[1-9][0-9]{3,19}',x) for x in (owner,bot)):return
+        binding = digest(event.get_platform_id(),bot,owner)
+        pairing = (event.is_private_chat() and str(event.get_sender_id()) == owner and owner != bot
+                   and event.get_message_str().strip().removeprefix('/').strip() in ('同行配对','同行连接'))
+        # Serialize only first-binding allocation, never chat or model requests.
+        async with self._pair_lock if pairing else nullcontext():
+            await self._route(event,binding,pairing)
+
+    async def _receive(self, event):
         if event.get_platform_name() != 'aiocqhttp':
             return
         owner, sender, bot = self.owner, str(event.get_sender_id()), str(event.get_self_id())
@@ -1031,20 +1141,31 @@ class Aethermate(Star):
         ref=None
         audience = None
         ambient = False
+        peer = any(other is not self and other._login==sender for other in (self._root,*self._children.values()))
         if not private:
             if group not in qq_ids(self.config.get('groups', '')):
                 return
             targets,quoted,text=group_chat.links(notice,event.get_messages(),text)
+            # Never turn another local Bot's output into a tool command, a
+            # quoted attachment fetch or a wake-up of the generic AI agent.
+            if peer:
+                if getattr(event,'is_at_or_wake_command',False):event.should_call_llm(True)
+                if poke or item or tool or not text or text in COMMANDS or CRYSTAL.match(text):return
             ambient = not poke and bot not in targets
             # Parse only after stripping structured @ mentions. No implicit file tools in ambient chat.
             tool=attachments.COMMAND.fullmatch(text) if not poke else None
             if not poke and text in attachments.RECEIVE:tool=(text,text,'')
             # Non-OneBot scene IDs are local labels, not message IDs that can be fetched.
-            if quoted and not ambient and not poke and not item and text!='取消文件' and (
+            if quoted and not peer and not ambient and not poke and not item and text!='取消文件' and (
                     getattr(event,'bot',None) or re.fullmatch(r'-?[0-9]+',quoted)):
                 # QQ may also @ the original author. Never infer an attachment from plain text.
                 ref=attachments.quoted_request(notice,event.get_messages(),quoted)
+                # QQ can insert an @ for the author when replying. If a second
+                # person is explicitly addressed, the author is background only.
+                if any(t not in (bot,'all') for t in targets):
+                    ref['other_target']=True
                 tool=None
+            if peer and tool:return
             if item or tool:
                 if targets and set(targets)!={bot}:return
                 if ambient:
@@ -1056,6 +1177,7 @@ class Aethermate(Star):
                 return
             audience = 'group'
         elif sender != owner:
+            if peer:return
             if sender not in qq_ids(self.config.get('friends', '')):
                 return
             audience = 'private'
@@ -1066,7 +1188,7 @@ class Aethermate(Star):
             # The bridge may already have replied upstream. Never treat probes as
             # roleplay, sticker captures, merged chat or model input, even when on.
             event.stop_event()
-            if private and sender == owner and await self.status_allowed():
+            if private and sender == owner and await self.status_allowed() and (await self.state()).get('binding',binding)==binding:
                 await event.send(event.plain_result('企鹅在线。'))
             return
         if poke:
@@ -1077,12 +1199,12 @@ class Aethermate(Star):
             command=True
         if special:command=False
         received=stickers.incoming(notice) if private and sender==owner and not poke and not command else None
-        picture = stickers.incoming_photos(notice) if not poke and not command else None
+        picture = stickers.incoming_photos(notice) if not peer and not poke and not command else None
         if private and special and picture:
             if (await self.state()).get('binding')==binding:
                 event.stop_event();await event.send(event.plain_result('请把图片与文件或语音分开发送。'))
             return
-        if not special and not picture and not poke and not command:
+        if not peer and not special and not picture and not poke and not command:
             picture = stickers.quoted_image(notice,event.get_messages())
         member_note = bool(not special and group and not ambient and CRYSTAL.match(text) and not raw.lstrip().startswith('/'))
         if member_note:command=False
@@ -1099,6 +1221,10 @@ class Aethermate(Star):
                 return
             if not command and not state.get('enabled'):
                 return
+            if audience and (revision:=group_version(state)):
+                if audience!='group' or state.get('group_roles',{}).get(state['role'])!=revision:
+                    if group:self.notice='这张自用卡未获群聊许可。请到互动设置 → 私聊与群白名单确认。'
+                    return
             stamp=notice.get('time') if hasattr(notice,'get') else None
             if type(stamp) not in (int,float) or not 946684800<=stamp<=datetime.now().timestamp()+300:
                 stamp=None
@@ -1110,7 +1236,18 @@ class Aethermate(Star):
             nearby=[];observed=None
             group_slot=self.slot(state) if group else None
             deadline=self.guest_deadline(state,scope) if audience else 0
+            if group and not peer and not poke and text:
+                mid=getattr(event.message_obj,'message_id',None)
+                if mid and (binding,group,sender,mid) in self.recent:return
+                self.group_unanswered.pop((slot,group),None)
+                # Each receiving Bot owns its counts per group and peer. Only
+                # human input starts a fresh exchange, never a third Bot.
+                self.peer_turns.pop(group,None)
             if ref:
+                if ref.get('other_target') and ref.get('author')==bot:
+                    if getattr(event,'is_at_or_wake_command',False):event.should_call_llm(True)
+                    if mid:self.recent.append((binding,group,sender,mid))
+                    return
                 prefs=await self.book(state)
                 if not prefs['guests']:return
                 # Take a snapshot, not a copy of the reference or file task in the public stream.
@@ -1159,7 +1296,7 @@ class Aethermate(Star):
                 if picture and received is not None and prefs['gallery']['collect']:picture['collect']=True
                 if group and not poke and not member_note:
                     key=(self.slot(state),group)
-                    self.passive=bool(policy['nearby'] or policy['chance'])
+                    self.passive=bool(policy['nearby'] or policy['chance'] or policy['bot_chance'] or policy['group_target'])
                     mid=getattr(event.message_obj,'message_id',None)
                     if mid and (binding,group,sender,mid) in self.recent:return
                     mode=policy['stream_mode']
@@ -1171,7 +1308,14 @@ class Aethermate(Star):
                     nearby,observed=self.chatter.observe(key,sender,public_text,policy,stamp,mid,targets,quoted,bot)
                     # Mark even non-triggering events. An @other never joins a pending direct burst.
                     if mid:self.recent.append((binding,group,sender,mid))
+                    if peer and observed:observed.label='Bot '+observed.label.removeprefix('Bot ')
                     if addressed_elsewhere:return
+                    if peer:
+                        if not policy['bot_chance'] or quiet(prefs,datetime.now().hour) or monotonic()<deadline:return
+                        if self.peer_turns.get(group,{}).get(sender,0)>=2:return
+                        # Coalesce peer bubbles before rolling, independently of
+                        # human random replies. Peer quotas are claimed at inference.
+                        ambient=False
                     # Roll once per coalesced ambient turn, not once per short line.
                     allow_ambient=bool(policy['chance'] and not quiet(prefs,datetime.now().hour)
                             and monotonic()>=max(deadline,self.chatter.next.get(key,0)))
@@ -1287,7 +1431,7 @@ class Aethermate(Star):
                     return
                 if group and (group not in qq_ids(self.config.get('groups','')) or (not poke and self.slot(state)!=group_slot)):return
                 reply = await self.handle(event, state, binding, bot, text, audience, group, sender, command, messages,
-                                          ref=ref,item=item,tool=tool,ambient=ambient,nearby=nearby,observed=batch.observed if batch else [observed],picture=picture,picture_index=batch.picture_index if batch else 0,member_note=member_note,poke=poke,epoch=epoch,release_slot=release_slot)
+                                          ref=ref,item=item,tool=tool,ambient=ambient,peer=peer,nearby=nearby,observed=batch.observed if batch else [observed],picture=picture,picture_index=batch.picture_index if batch else 0,member_note=member_note,poke=poke,epoch=epoch,release_slot=release_slot)
             except Revoked as error:
                 await self.disconnected()
                 # Revocation itself invalidates outstanding turns, not this admin notice.
@@ -1339,7 +1483,23 @@ class Aethermate(Star):
                     if can_continue and not can_continue():
                         break
                 if event is None:
-                    check(await self.context.send_message(origin, MessageChain().message(part)), '未找到原私聊。')
+                    if self._children:
+                        # AstrBot's send_by_session omits self_id. Multiple QQ logins
+                        # can share an adapter; route each scheduled bubble explicitly.
+                        target=await self.state()
+                        check(target.get('enabled') and origin == target.get('origin') and
+                              target['binding']==digest(target['platform'],target['bot'],self.owner))
+                        adapter=self.context.get_platform_inst(target['platform'])
+                        check(adapter and adapter.meta().name=='aiocqhttp')
+                        client=adapter.get_client()
+                        if not delivered:
+                            login=await asyncio.wait_for(client.call_action('get_login_info',self_id=int(target['bot'])),3)
+                            check(isinstance(login,dict) and str(login.get('user_id'))==target['bot'], '当前 Bot 未接通。')
+                        receipt=await asyncio.wait_for(client.call_action('send_private_msg',
+                            self_id=int(target['bot']),user_id=int(self.owner),message=[{'type':'text','data':{'text':part}}]),12)
+                        check(isinstance(receipt,dict) and receipt.get('message_id') is not None, '当前 Bot 未确认送达。')
+                    else:
+                        check(await self.context.send_message(origin, MessageChain().message(part)), '未找到原私聊。')
                 elif not delivered and quote:
                     from astrbot.api.message_components import Reply, Plain
                     await event.send(event.chain_result([Reply(id=str(quote)), Plain(text=part)]))
@@ -1353,7 +1513,7 @@ class Aethermate(Star):
         complete = len(delivered)==len(parts)
         return (text if complete else '\n'.join(delivered)), complete
 
-    async def handle(self, event, state, binding, bot, text, audience, group, sender, command, messages, *, ref=None, item=None, tool=None, ambient=False, nearby=None, observed=(), picture=None, picture_index=0, member_note=False, poke=False, epoch=None, release_slot=None):
+    async def handle(self, event, state, binding, bot, text, audience, group, sender, command, messages, *, ref=None, item=None, tool=None, ambient=False, peer=False, nearby=None, observed=(), picture=None, picture_index=0, member_note=False, poke=False, epoch=None, release_slot=None):
         def current():
             return (not self.unloaded and (epoch is None or self.epoch==epoch)
                     and (not group or group in qq_ids(self.config.get('groups',''))))
@@ -1373,6 +1533,7 @@ class Aethermate(Star):
             resolved=await attachments.resolve_quote(event,group,sender,ref)
             if not current():return
             if not resolved:return '没能核对这条群消息，可能已撤回或接入端未返回原文。请重新发送。'
+            if resolved.get('skip'):return
             if resolved.get('error'):return resolved['error']
             nearby=[row for row in nearby or [] if row.mid!=ref['mid']]
             item=resolved['item']
@@ -1463,13 +1624,17 @@ class Aethermate(Star):
             return HELP
         if text == '同行配对':
             device = await request('start', {})
+            if self._key:
+                check(device.get('multiBot') is True, '请先更新电子羊多 Bot 授权服务。')
             # Opening a code is not consent to replace an existing connection.
             if state.get('binding') != binding:
                 state = dict(binding=binding, bot=bot, enabled=False)
-            state.update(platform=event.get_platform_id(), pending=device['deviceCode'])
+            state.update(platform=event.get_platform_id(), pending=device['deviceCode'],pair_until=datetime.now().timestamp()+300)
             await self.save_state(state)
+            code = state.get('connectionCode') if state.get('token') else None
+            suffix = '&replace='+code if code else ''
             return (f"Bot {bot} · 核对设备码 {device['userCode']}，五分钟内授权，请勿转发。\n"
-                    f"{device['verificationUri']}\n授权后回到这里发送「同行连接」。")
+                    f"{device['verificationUri']}{suffix}\n授权后回到这里发送「同行连接」。")
         if text == '同行连接' and state.get('pending'):
             result = await request('poll', {'deviceCode':state['pending']})
             if result['status'] == 'pending':
@@ -1478,14 +1643,20 @@ class Aethermate(Star):
                 state.pop('pending')
                 await self.save_state(state)
                 return '配对码已失效，请重新发送「同行配对」。'
-            state = dict(binding=binding, bot=bot, platform=event.get_platform_id(), enabled=False,
-                         token=result['accessToken'], origin=str(event.unified_msg_origin), role='', model='')
+            token = result['accessToken']
+            old_account = state.get('account') or state.get('token','').split('.')[0]
+            if old_account != token.split('.')[0]:
+                state = dict(role='',model='')
+            for key in ('pending','pair_until','account','revoked','connectionCode'):
+                state.pop(key,None)
+            state.update(binding=binding, bot=bot, platform=event.get_platform_id(), enabled=False,
+                         token=token, origin=str(event.unified_msg_origin))
             await self.save_state(state)
         if not state.get('token'):
             return '请先发送「同行配对」。'
         if text == '同行连接':
             await self.options(state)
-            return '授权成功，长期有效，直到你取消或更换授权。请在电脑打开 AstrBot → 南方度假企鹅，选择角色和模型，保存后就能聊。'
+            return '授权成功，长期有效，直到你取消或更换授权。请在电脑打开 AstrBot → 南方度假企鹅，重新读取，选择对应 Bot、角色和模型，保存后就能聊。'
         if text == '同行状态':
             await request('authorization', token=state['token'])
             return ('本机已启用' if state.get('enabled') else '本机未启用') + ' · 长期授权有效。取消授权：' + SITE
@@ -1584,7 +1755,7 @@ class Aethermate(Star):
         scope=(self.slot(state),group,sender)
         see=policy['see_group' if group else 'see_guest' if audience else 'see_admin']
         members=group_chat.Members(self,state)
-        remember=bool(group and policy['remember'])
+        remember=bool(group and not peer and policy['remember'])
         note=''
         shared=bool(group and not poke and policy['shared_recall'] and policy['recall'] and policy['nearby'])
         nearby=(nearby or [])[-policy['nearby']:] if group and policy['nearby'] else []
@@ -1610,10 +1781,20 @@ class Aethermate(Star):
                 if monotonic()<self.chatter.next.get((guest[0],group),0):return
                 gap=policy['gap']*60
                 self.chatter.next[(guest[0],group)]=monotonic()+gap+random.uniform(0,min(300,gap*.15))
+            if peer:
+                counts=self.peer_turns.setdefault(group,{})
+                if counts.get(sender,0)>=2 or quiet(book,datetime.now().hour):return
+                if random.randrange(100)>=policy['bot_chance']:
+                    self.chatter.record((guest[0],group),'Bot 之间接话：本轮未抽中')
+                    return
             if not current() or not await self.meter(state,'guest'):
                 if (audio or ref or document) and current():return '本日访客额度已用完，未调用模型。'
                 if ambient:self.chatter.record((guest[0],group),'访客额度已用完')
                 return
+            if peer:
+                # The per-speaker turn lock serializes claims. A denied meter
+                # or a missed roll must not consume a direction's two turns.
+                counts[sender]=counts.get(sender,0)+1
             self.start_guest_cooldown(state,guest)
             count=policy['group_count' if group else 'guest_count']
             live=self.visitors.get(guest,{'lines':[]})['lines']
@@ -1772,7 +1953,8 @@ class Aethermate(Star):
             if reference and not audio and question:
                 self.chatter.observe((guest[0],group),sender,question,policy,mid=mid,targets=(bot,),reply=ref['mid'],bot=bot)
             self.chatter.observe((guest[0],group),None,visible,policy,reply=str(quote or ''))
-        if ambient:self.chatter.record((guest[0],group),'已随机接话')
+        if peer:self.chatter.record((guest[0],group),'已接其他 Bot 的话')
+        elif ambient:self.chatter.record((guest[0],group),'已随机接话')
         book['lines'].extend([*messages, {**line('assistant',visible[:4000]),'batch':len(messages)}])
         if document_id and not audience:book['lines'][-1]['document_id']=document_id
         if echo and echo.reflection:book['lines'][-1]['reflection']=True
@@ -1983,6 +2165,56 @@ class Aethermate(Star):
             plan['last']=journal.KINDS[kind]+'未生成：'+(str(exc) if isinstance(exc,Unavailable) else '连接未完成。')+'今天不自动重试。'
         await self.save_book(state,book)
 
+    async def group_initiative(self,state,book,now,current):
+        # A dedicated public chat turn, never the private initiative prompt.
+        policy=book['social']
+        group=policy['group_target']
+        version=group_version(state)
+        if (not group or not book['guests'] or not state.get('enabled') or group not in qq_ids(self.config.get('groups',''))
+                or version and state.get('group_roles',{}).get(state['role'])!=version or quiet(book,now.hour)):
+            self.group_due=None
+            return False
+        if state.get('binding')!=digest(state['platform'],state['bot'],self.owner):return False
+        scope=(self.slot(state),group)
+        if self.group_unanswered.get(scope,0)>=book['unanswered_limit']:
+            self.group_due=None
+            return False
+        if self.group_due is None or self.group_due[0]!=scope:
+            self.group_due=(scope,monotonic()+natural_delay(policy['group_minutes']*60,180))
+            return False
+        if monotonic()<self.group_due[1]:return False
+        self.group_due=None  # Resample next tick even on failure, never catch up.
+        epoch=self.epoch
+        def allowed():
+            return (not self.unloaded and epoch==self.epoch and not quiet(book,current().hour)
+                    and group in qq_ids(self.config.get('groups','')) and not self.explicit_pending())
+        if not allowed():return False
+        adapter=self.context.get_platform_inst(state['platform'])
+        check(adapter and adapter.meta().name=='aiocqhttp','主动群聊未找到 QQ 接入。')
+        client=adapter.get_client()
+        login=await asyncio.wait_for(client.call_action('get_login_info',self_id=int(state['bot'])),3)
+        check(isinstance(login,dict) and str(login.get('user_id'))==state['bot'],'主动群聊 Bot 号码不匹配。')
+        if not allowed() or not await self.meter(state,'guest'):return False
+        rows,_=self.chatter.observe(scope,None,'',policy)
+        after=book.get('group_after',{}).get(group)
+        if after:
+            cutoff=datetime.fromisoformat(after).timestamp()
+            rows=[r for r in rows if r.stamp>cutoff]
+        scene=group_chat.PublicTurn(rows,None,[],policy['stream_mode']==2)
+        scene.pack()
+        prompt='这是一次主动群聊。按你的人设自然说一句，可以接续本群近期话题或其他 Bot 的发言，也可主动开启新话题。不要假装有人刚提问，不要复述群外信息，不要替别人发言。'
+        source=dict(lines=[],history_count=0,public_blocks=scene.blocks)
+        result=await generate(state,source,'chat',prompt,'group',sent_at=now.isoformat())
+        text=stickers.decode(result,[])[0].strip()
+        if not allowed() or not text:return True
+        receipt=await asyncio.wait_for(client.call_action('send_group_msg',self_id=int(state['bot']),group_id=int(group),
+                    message=[{'type':'text','data':{'text':text}}]),12)
+        check(isinstance(receipt,dict) and receipt.get('message_id') is not None,'主动群消息未确认送达。')
+        self.group_unanswered[scope]=self.group_unanswered.get(scope,0)+1
+        if policy['stream_mode']:self.chatter.observe(scope,None,text,policy,mid=receipt['message_id'])
+        self.chatter.record(scope,'已主动发言')
+        return True
+
     async def tick(self, now, current=lambda: datetime.now().astimezone()):
         try:
             await self.run_tasks(now,current)
@@ -2046,6 +2278,7 @@ class Aethermate(Star):
             finally:
                 self.initiating=False
             return
+        if await self.group_initiative(state,book,now,current):return
         if proactive_status(state,book,now):
             self.due = None
             return
@@ -2392,13 +2625,16 @@ class Aethermate(Star):
             lists[key]=','.join(sorted(ids))
         return lists
 
-    def save_access(self, lists):
+    async def save_access(self, lists):
         if all(set(self.access_lists()[key])==qq_ids(value) for key,value in lists.items()):
             return
         old={key:self.config.get(key,'') for key in lists}
         try:
             self.config.update(lists)
-            self.config.save_config()
+            if self._key:
+                await self.put_kv_data('access-v1:'+self._key, self.config.copy())
+            else:
+                self.config.save_config()
         except Exception as exc:
             self.config.update(old)
             raise Unavailable('白名单写入失败，请检查本机企鹅插件配置。') from exc
@@ -2447,13 +2683,14 @@ class Aethermate(Star):
         except Exception:pass
         return ''
 
-    async def connected_bots(self, routes=None):
+    async def connected_bots(self, routes=None, connections=()):
         # Dashboard only. Do not cache numbers, nicknames or the login response.
-        async def identify(adapter):
+        async def identify(adapter, expected=None):
             try:
-                result = await asyncio.wait_for(adapter.get_client().call_action('get_login_info'), 3)
+                params = {'self_id':int(expected)} if expected else {}
+                result = await asyncio.wait_for(adapter.get_client().call_action('get_login_info', **params), 3)
                 number = str(result.get('user_id', '')) if isinstance(result, dict) else ''
-                if re.fullmatch(r'[1-9][0-9]{3,19}', number):
+                if (not expected or expected == number) and re.fullmatch(r'[1-9][0-9]{3,19}', number):
                     return number
             except Exception:
                 # A disconnected or multi-account adapter may not resolve a single Bot.
@@ -2463,13 +2700,24 @@ class Aethermate(Star):
         clients = [a for a in platforms if a.meta().name == 'aiocqhttp']
         if not clients:
             return None
-        numbers = await asyncio.gather(*(identify(a) for a in clients))
+        async def online(adapter):
+            # A reverse WebSocket adapter with multiple logins can reject untargeted queries.
+            known = {str(c['bot']) for c in connections if c.get('platform') == adapter.meta().id
+                     and re.fullmatch(r'[1-9][0-9]{3,19}', str(c.get('bot', '')))}
+            default = await identify(adapter)
+            if default and len(known) <= 1:
+                return [default]
+            others = await asyncio.gather(*(identify(adapter, n) for n in known - {default}))
+            return sorted({n for n in (default, *others) if n})
+
+        groups = await asyncio.gather(*(online(a) for a in clients))
         if routes is not None:
-            for adapter, number in zip(clients, numbers):
-                route = self.delivery_check(adapter, number)
-                if route:
-                    routes.append(route)
-        return sorted({n for n in numbers if n})
+            for adapter, numbers in zip(clients, groups):
+                for number in numbers or [None]:
+                    route = self.delivery_check(adapter, number)
+                    if route:
+                        routes.append(route)
+        return sorted({n for numbers in groups for n in numbers})
 
     async def page(self):
         # AstrBot's authenticated dashboard only. No standalone web listener or cloud editor.
@@ -2479,17 +2727,30 @@ class Aethermate(Star):
             check((getattr(host,'ipv4_mapped',None) or host).is_loopback,
                   '请在运行 AstrBot 的电脑上通过 127.0.0.1 或 localhost 打开管理面板。')
             data = await web_request.json(default={})
-            check(isinstance(data, dict) and not self.busy.locked(), '正在处理消息，请稍后重试。')
-            async with self.busy:
+            check(isinstance(data, dict))
+            await self._registry()
+            key=data.get('botKey','')
+            runtime=self if key=='' else self._children.get(key)
+            check(runtime and not runtime.unloaded, '此 Bot 已变化，请重新打开面板。')
+            check(not runtime.busy.locked(), '正在处理消息，请稍后重试。')
+            async with runtime.busy:
                 try:
-                    result = await self.manage(data)
+                    result = await runtime.manage(data)
                 except Revoked:
-                    await self.disconnected()
+                    await runtime.disconnected()
                     raise
+            if 'settings' in result:
+                result['botKey']=key
+                result['connections']=[]
+                for bot in (self,*self._children.values()):
+                    link=await bot.state()
+                    if link.get('bot'):
+                        result['connections'].append(dict(id=bot._key,bot=link['bot'],platform=link.get('platform'),
+                            code=link.get('connectionCode'),paired=bool(link.get('token'))))
             # Never hold the message lock while waiting for the optional OneBot check.
             if data.get('action') == 'read':
                 result['routes'] = []
-                result['bots'] = await self.connected_bots(result['routes'])
+                result['bots'] = await self.connected_bots(result['routes'],result.get('connections',()))
             payload = {'ok':True, **result}
         except Unavailable as err:
             payload = {'ok': False, 'error': str(err)}
@@ -2564,7 +2825,7 @@ class Aethermate(Star):
             complete=options.get('untilRevoked') is True and all(isinstance(options.get(key),list) for key in ('roles','presets','models'))
             return {'qqMedia':options.get('qqMedia'), 'qqGroupMedia':options.get('qqGroupMedia'),
                     'connected':complete and bool(options['models'] and (not ready or any(r.get('id')==state['role'] for r in options['roles'])))}
-        if action == 'read' and state.get('token') and 'presets' not in state and not self.pending:
+        if action == 'read' and state.get('token') and ('presets' not in state or 'connectionCode' not in state) and not self.pending:
             # Older installations already paired successfully. Fetch titles once, never re-pair.
             try:
                 await self.options(state)
@@ -2642,10 +2903,13 @@ class Aethermate(Star):
                 if 'social' in data:
                     social=group_chat.policy(data['social'])
                     changed_window=social['nearby'] and any(social[k]!=book['social'][k] for k in ('stream_mode','stream_minutes'))
-                    if changed_window or any(social[k] and social[k]!=book['social'][k] for k in ('remember','recall','shared_recall','nearby','chance','see_admin','see_guest','see_group','see_reply')):
+                    if changed_window or any(social[k] and social[k]!=book['social'][k] for k in ('remember','recall','shared_recall','nearby','chance','bot_chance','group_target','see_admin','see_guest','see_group','see_reply')):
                         check(data.get('socialConfirmed') is True,'请确认新增的群聊、记忆或识图权限。')
                     book['social']=social
                 access = self.validate_access(data['access'],state) if 'access' in data else None
+                target=book['social']['group_target']
+                if target:
+                    check(target in qq_ids((access if access is not None else self.config).get('groups','')), '群主动消息只可发送到白名单群，请核对群号或清空主动群号。')
                 if access is not None:
                     check(data.get('guests') is not True or any(access.values()), '请至少填写一个好友 QQ 号或群号，或关闭访客回复。')
                 book.update(guests=data.get('guests') is True, proactive=data.get('proactive') is True, minutes=minutes,
@@ -2677,9 +2941,16 @@ class Aethermate(Star):
                 check(gap >= old_gap or data.get('limitsConfirmed') is True, '请确认缩短回复间隔。')
                 exclusive=data.get('penguin_only',state.get('penguin_only',False))
                 check(type(exclusive) is bool,'请重新读取互动设置。')
+                if 'groupRoleVersion' in data:
+                    version=data['groupRoleVersion']
+                    check(version is None or version and version==group_version(state),'自用卡已变化，请更新工坊列表并重新确认。')
+                    permissions=dict(state.get('group_roles',{}))
+                    if version:permissions[state['role']]=version
+                    else:permissions.pop(state['role'],None)
+                    state['group_roles']=permissions
                 state.update(guest_cooldown=gap,penguin_only=exclusive)
                 if access is not None:
-                    self.save_access(access)
+                    await self.save_access(access)
                 if 'limits' in data:
                     await self.meter(state,data['limits'])
                 if gap != old_gap:
@@ -3019,7 +3290,7 @@ class Aethermate(Star):
             else:
                 raise Unavailable('本机操作不存在。')
             await self.save_book(state,book)
-        public = {k:state.get(k) for k in ('qqPrivacy','qqFeelings','qqPortrait','qqVision','qqMedia','qqGroupMedia','role','model','roles','models','presets','workshopPreset','role_presets','enabled','untilRevoked','revoked','merge','guest_cooldown','penguin_only')}
+        public = {k:state.get(k) for k in ('qqPrivacy','qqFeelings','qqPortrait','qqVision','qqMedia','qqGroupMedia','role','model','roles','models','presets','workshopPreset','role_presets','connectionCode','group_roles','enabled','untilRevoked','revoked','merge','guest_cooldown','penguin_only')}
         public['debounce']=debounce_options(state.get('debounce'))
         public['role_models']={key:item['model'] for key,item in state.get('role_options',{}).items()}
         if ready:public['role_models'][state['role']]=state['model']
