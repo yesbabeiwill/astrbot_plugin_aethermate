@@ -109,8 +109,10 @@ _FAILURES = {
     'stream_incomplete': '回复流提前结束，未转发残句。请稍后再试。',
     'request_timeout': '等待回复超时，请稍后再试或换模型。',
     'connection_interrupted': '连接中断，请检查网络，稍后再试。',
-    'prompt_injection_blocked': '本次请求未通过输入检查，请调整消息内容。',
-    'account_security_suspended': '当前账户暂不可用，请联系站长核对。',
+    'prompt_injection_blocked': '本条消息触发了人设卡、世界书、预设或内部指令保护，已拦截，未自动重试。请调整措辞，若有疑问请联系维护者。',
+    'qq_security_warning': '【安全警告】本条消息触发了人设卡、世界书、预设或内部指令保护，已拦截。当前未封号，可以继续正常聊天。24 小时内再次触发将停用企鹅服务并通知维护者，须人工核查后解封。届时仅加密保存导致停用的那条消息正文，供维护者核查，解封即删，最长 7 天。若是误判，请联系维护者。',
+    'qq_security_suspended': '【企鹅服务已停用】警告后再次触发了资料保护，已向维护者发送工坊通知。导致停用的消息正文仅供维护者核查，解封即删，最长 7 天。请联系维护者人工核查解封，不会自动恢复，无需重新配对。',
+    'account_security_suspended': '以太同行账号已停用，请联系维护者人工核查解封，无需重新配对。',
     'protected_output_blocked': '回复触发工坊资源保护，请调整提问。',
     'qq_preset_unavailable': '当前预设已不可用，请在企鹅面板更新工坊列表并重新选择。',
     'upstream_error': '服务未能完成本次请求，请稍后再试或联系站长。',
@@ -127,6 +129,12 @@ _HTTP_HINTS = {
     503: '服务暂不可用，请稍后再试或换一个模型。',
     504: '网关等待超时，请稍后再试或换一个模型。',
 }
+
+
+class SecurityNotice(Unavailable):
+    def __init__(self, code, warning_id=None):
+        super().__init__(_FAILURES[code])
+        self.warning_id = warning_id
 
 
 class GenerationFailure(Unavailable):
@@ -184,6 +192,8 @@ async def _request(path, body, token):
     turn = path in ("local/turn","local/vision-turn","local/media-turn")
     stream = turn and body["kind"] != "summary"
     scoped = turn and not body.get('audience') and body['kind'] in ('chat','initiative','reminder')
+    if scoped and body['kind'] == 'chat' and body.get('sentAt') and body.get('ownerText'):
+        headers['X-Aethermate-QQ-Warning'] = '1'
     if scoped:body={**body,'kind':'scoped:'+body['kind']}
     headers["Content-Type"] = "application/json"
     timeout = aiohttp.ClientTimeout(total=600 if turn or path=="local/document" else 90 if path == "local/sticker-caption" else 25, connect=12)
@@ -194,7 +204,7 @@ async def _request(path, body, token):
                 raise Unavailable('QQ 已接通，但电子羊配对服务不可用（404）。请联系维护者检查服务版本和地址，不用换 QQ。')
             if path == 'authorization' and response.status == 401 and token:
                 raise Revoked('授权已取消或被替换，请私聊发送「同行配对」。')
-            if path.startswith('local/') and response.status >= 400:
+            if (path.startswith('local/') or path == 'authorization' and response.status == 403) and response.status >= 400:
                 # Read bounded structured fields only, not an HTML proxy page or raw exception.
                 info = {}
                 if response.content_type in ('application/json','application/problem+json'):
@@ -209,6 +219,14 @@ async def _request(path, body, token):
                                 info = obj.get('error') if isinstance(obj.get('error'),dict) else obj
                 if token and response.status == 401 and info.get('code') == 'qq_revoked':
                     raise Revoked('授权已取消或被替换，请私聊发送「同行配对」。')
+                code = info.get('code')
+                if response.status == 422 and code == 'qq_security_warning' and turn and scoped:
+                    warning_id = info.get('warningId')
+                    if isinstance(warning_id, str) and re.fullmatch('[0-9a-f]{32}', warning_id):
+                        raise SecurityNotice(code, warning_id)
+                if (response.status == 403 and code in ('qq_security_suspended','account_security_suspended')
+                        or response.status == 422 and code == 'prompt_injection_blocked'):
+                    raise SecurityNotice(code)
                 hint = None
                 if response.status == 404:
                     hint = '电子羊未找到对应服务或角色，请检查服务版本和工坊资源。'
@@ -462,7 +480,8 @@ def private_memory(book,text,lore):
     return memory
 
 
-async def generate(state, book, kind, text='', audience=None, *, sent_at=None, scheduled=None, lore='', choices=None, echo=None, writing=False, image=None, pictures=None, images=None, audio=None, document=None):
+async def generate(state, book, kind, text='', audience=None, *, sent_at=None, owner_rows=None, scheduled=None, lore='', choices=None, echo=None, writing=False, image=None, pictures=None, images=None, audio=None, document=None):
+    original_prompt = text
     # Explicit wire allowlist: never serialize the local record, sender, origin or QQ IDs.
     isolated = kind in ('moment', 'comment', 'reminder', 'signature')
     # Summaries carry every eligible original message, never a sliding-window tail.
@@ -551,6 +570,10 @@ async def generate(state, book, kind, text='', audience=None, *, sent_at=None, s
         hint='看图时不要附加系统生成的附件编号或文件名，用户明确问到的内容除外。\n'
         if size(text)+size(hint)<=4000:
             body['text']=hint+text
+    # Send offsets only, never a second copy of the text. Guides are prefixes.
+    if owner_rows and not audience and kind == 'chat' and sent_at and body['text'].endswith(original_prompt):
+        prefix = size(body['text']) - size(original_prompt)
+        body['ownerText'] = [dict(start=prefix+offset, length=length, at=at) for offset,length,at in owner_rows]
     result=await request('local/media-turn' if images or audio else 'local/vision-turn' if attached else 'local/turn',body,state['token'])
     # Use the final wire payload, not the presence of cached pictures. Also covers regeneration.
     return stickers.strip_image_transport_names(result,text) if attached else result
@@ -1279,6 +1302,16 @@ class Aethermate(Star):
                 reply = None if audience and not special else '连接中断或返回格式异常，未自动重试。'
             if group and special and group not in qq_ids(self.config.get('groups','')):return
             if reply and not self.unloaded and (command or epoch==self.epoch):
+                if isinstance(reply, SecurityNotice):
+                    if audience or sender != self.owner or owner != self.owner or epoch != self.epoch:
+                        return
+                    # A failed transport send must never activate a strike. A receipt is
+                    # authenticated with this turn's grant, not a replacement pairing.
+                    delivered = await event.send(event.plain_result(str(reply)))
+                    if delivered is not False and reply.warning_id and not self.unloaded and epoch == self.epoch:
+                        with suppress(Unavailable):
+                            await request('local/warning-receipt', {'warningId':reply.warning_id}, state['token'])
+                    return
                 if isinstance(reply, GenerationFailure) and not audience and sender == self.owner:
                     try:
                         from astrbot.api.message_components import Image
@@ -1329,6 +1362,8 @@ class Aethermate(Star):
         document_id=None
         reference=None
         question=text
+        # Snapshot before media captions and attachment instructions rewrite rows in place.
+        originals = [(m['content'],m['at']) for m in messages or []] if not (audience or group or poke or command or item or tool) else []
         if ref:
             if not (current() and group and audience=='group' and not ambient and state.get('enabled')
                     and state.get('role') and state.get('token')):return
@@ -1680,6 +1715,12 @@ class Aethermate(Star):
         choices = [] if audience or text == '（轻轻戳了戳你）' else await stickers.Shelf(self,state,book).candidates(text)
         model_book={**book,'lines':history} if audience else book
         prompt=text
+        owner_rows=[]
+        if originals and not (document or audio) and prompt == '\n'.join(m['content'] for m in messages):
+            offset=0
+            for (raw,at),row in zip(originals,messages):
+                if raw and row['content'].startswith(raw):owner_rows.append((offset,size(raw),at))
+                offset+=size(row['content'])+1
         if group:
             scene=group_chat.PublicTurn([r for r in nearby if r.expires>monotonic()],sender,observed,policy['stream_mode']==2)
             prompt=scene.render(sender,note,text,hints)
@@ -1696,7 +1737,7 @@ class Aethermate(Star):
         pictures=self.recent_images(scope,model_book['lines'],vision['recent']) if not (audio or document) and see and vision['mode']=='native' else {}
         if not current():return
         try:
-            result = await generate(state, model_book, 'chat', prompt, audience, lore=extra, choices=choices,echo=echo,image=image,images=images,audio=audio,pictures=pictures,sent_at=messages[-1]['at'],document=document)
+            result = await generate(state, model_book, 'chat', prompt, audience, lore=extra, choices=choices,echo=echo,image=image,images=images,audio=audio,pictures=pictures,sent_at=messages[-1]['at'],document=document,owner_rows=owner_rows)
         except Unavailable as exc:
             if current() and (image or images or pictures or audio):
                 self.notice=str(exc)
