@@ -380,7 +380,6 @@ function render(result){
   }
   $('groupAuto').checked=!!b.social.group_target;
   syncGroupPlan();
-  syncSharedRecall();
   options('sceneGroup',result.access.groups.map(id=>({id,name:'群 '+id})),$('sceneGroup').value);
   resetScene();
   renderWriting(hours);renderTrail();
@@ -394,6 +393,7 @@ function render(result){
   $('findPerson').value='';findPeople();
   renderExtra(s,b,hours,result.meter);$('rhythm').textContent=result.rhythm;showUnsaid();
   $('proactive').checked=b.proactive;$('guests').checked=b.guests;$('minutes').value=b.minutes;$('unansweredLimit').value=b.unanswered_limit??2;
+  syncSharedRecall();
   historyReady=false;$('lines').replaceChildren();
   $('reviewDraft').disabled=state.archive.unfinished;
   editMemory(b.memory);show(tab);
@@ -528,7 +528,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
   const vision={mode:$('visionMode').value,model:$('visionModel').value,recent:Number($('visionRecent').value),edge:Number($('visionEdge').value),prompt:$('visionPrompt').value.trim()};
   if(vision.mode==='separate'&&!vision.model)return say('请选择独立视觉模型。',true);
   const visionOn=social.see_admin||social.see_guest||social.see_group;
-  const socialConfirmed=!!(social.nearby&&['stream_mode','stream_minutes'].some(k=>social[k]!==state.book.social[k]))||(visionOn&&Object.keys(vision).some(k=>vision[k]!==state.book.vision[k]))||['remember','recall','shared_recall','nearby','chance','bot_chance','group_target','see_admin','see_guest','see_group','see_reply'].some(key=>social[key]&&social[key]!==state.book.social[key]);
+  const socialConfirmed=!!(social.nearby&&['stream_mode','stream_minutes'].some(k=>social[k]!==state.book.social[k]))||(visionOn&&Object.keys(vision).some(k=>vision[k]!==state.book.vision[k]))||['remember','recall','shared_recall','nearby','chance','bot_chance','group_target','see_admin','see_guest','see_group','see_reply','scene_photo'].some(key=>social[key]&&social[key]!==state.book.social[key]);
   if(shareCard||mediaConfirmed||limitsConfirmed||socialConfirmed||['auto_summary','guests','proactive','poke','unsaid'].some(k=>data[k]&&!state.book[k])||(data.guests&&expanded)){
     const scope=data.guests?`\n白名单：${access.friends?access.friends.split(',').length:0} 位好友、${access.groups?access.groups.split(',').length:0} 个群，${limits.guest===-1?'每日次数不限':'每日共用 '+limits.guest+' 次额度'}。`:'';
     const warnings=['开启的互动会使用你的电子羊余额。'+scope];
@@ -543,6 +543,7 @@ $('saveAccess').onclick=$('settings').onclick=async()=>{
     if(data.unsaid)warnings.push('未说出口的话：放弃第二次主动联系时不生成草稿。你回来时，下一次普通私聊可能给模型附上一句短提示。');
     if(social.remember)warnings.push('与 Bot 对话的群友 QQ 号、近聊和画像会保存在本机。');
     if(social.nearby)warnings.push(`群聊现场：${$('stream_mode').selectedOptions[0].text}，每群最多 ${social.nearby} 条，${social.stream_minutes?social.stream_minutes+' 分钟内':'不按时间过期'}。可能增加输入用量。`);
+    if(social.scene_photo)warnings.push('接话时看刚才的群图：随机接话时可能把同群其他人刚发的图片交给电子羊和模型。原生模式增加图片用量，独立或兼容模式会另调一次识图。');
     if(social.shared_recall)warnings.push('多人记忆：其他发言者在本群的已公开的备注、称呼和卡片可能出现在群里。不另调模型，可能增加输入用量。');
     if(social.nearby||social.recall||social.chance)warnings.push('所选群聊内容会交给模型，回复在群内可见。请先告知群友。');
     if(data.auto_summary&&!state.book.auto_summary)warnings.push($('summaryInterval').textContent+'，单独计费。');
@@ -764,10 +765,19 @@ function estimateSign(){
     '约每 '+input.value+' '+$('signUnit').selectedOptions[0].text+' 更换，前后浮动最多 5 分钟，至少间隔 1 分钟。每天最多调用模型 '+Math.min(times,Number(cap.value))+' 次，按电子羊用量计费。'+(times>Number(cap.value)?' 达到上限后当天停更。':'');
 }
 for(const id of ['signInterval','signUnit','signLimit'])$(id).oninput=estimateSign;
+// A manual draft is a one-off request, not permission to run an automatic task.
+function publicCard(scope){
+  const s=state.settings,card=s.roles?.find(r=>r.id===s.role);
+  if(!card?.groupVersion)return {warning:'',version:null};
+  const version=card[scope+'Version'];
+  if(!version){say('请先更新工坊列表。若仍未生效，请确认企鹅服务已支持自用卡空间和签名。',true);return null;}
+  return {version,warning:`将使用自用卡「${card.name}」的正文，生成内容可能透露卡内设定。改卡后需重新确认。\n`};
+}
 $('saveSign').onclick=async()=>{
   if(!$('signInterval').reportValidity()||!$('signLimit').reportValidity())return;
-  if(!await ask($('signCost').textContent+'\n允许当前角色自动覆盖 Bot 的真实 QQ 签名？之后不再逐条询问，签名可能公开。'))return;
-  return act('signature_settings',{role:state.settings.role,confirmed:true,interval:Number($('signInterval').value),unit:$('signUnit').value,limit:Number($('signLimit').value)});
+  const card=publicCard('signature');
+  if(!card||!await ask(card.warning+$('signCost').textContent+'\n允许当前角色自动覆盖 Bot 的真实 QQ 签名？之后不再逐条询问，签名可能公开。'))return;
+  return act('signature_settings',{role:state.settings.role,publicRoleVersion:card.version,confirmed:true,interval:Number($('signInterval').value),unit:$('signUnit').value,limit:Number($('signLimit').value)});
 };
 $('disableSign').onclick=()=>act('disable_signature');
 const zoneFlags={publish:'zonePublish',reply:'zoneReply',comment:'zoneComment',like:'zoneLike'};
@@ -782,11 +792,20 @@ $('checkZone').onclick=()=>act('zone_check',{},r=>{$('zoneStatus').textContent=r
 $('saveZone').onclick=async()=>{
   const data=zoneForm(),on=Object.keys(zoneFlags).some(k=>data[k]);
   if($('draft').value&&!await ask('保存会丢弃未发出的草稿，继续吗？'))return;
-  if(on&&!await ask('允许当前角色在真实 QQ 空间执行选中的操作？'+(data.publish?$('postWindow').textContent:'')+'说说将设为「'+$('visibility').selectedOptions[0].text+'」。评论和回复会对其他人可见，相关文字会交给模型并计费。'))return;
-  return act('zone_settings',{...data,confirmed:on});
+  const card=data.publish||data.comment||data.reply?publicCard('zone'):{warning:'',version:null};
+  if(!card)return;
+  if(on&&!await ask(card.warning+'允许当前角色在真实 QQ 空间执行选中的操作？'+(data.publish?$('postWindow').textContent:'')+'说说将设为「'+$('visibility').selectedOptions[0].text+'」。评论和回复会对其他人可见，相关文字会交给模型并计费。'))return;
+  return act('zone_settings',{...data,role:state.settings.role,publicRoleVersion:card.version,confirmed:on});
 };
 $('disableZone').onclick=()=>act('disable_zone');
-$('generate').onclick=async()=>zoneSaved()&&(!$('draft').value||await ask('替换当前草稿？'))&&act('draft',{},r=>{$('draft').value=r.draft;dirty=true;say('草稿已生成，尚未发布。');});
+$('generate').onclick=async()=>{
+  if(!zoneSaved())return;
+  const card=publicCard('zone');
+  if(!card)return;
+  const replace=$('draft').value?'替换当前草稿？':'';
+  if((card.warning||replace)&&!await ask(card.warning+(card.warning?'仅生成本次草稿，会计费，不会自动发布。':'')+replace))return;
+  return act('draft',{role:state.settings.role,publicRoleVersion:card.version},r=>{$('draft').value=r.draft;dirty=true;say('草稿已生成，尚未发布。');});
+};
 $('sendZone').onclick=async()=>{
   if(!zoneSaved())return;
   const text=$('draft').value.trim();if(!text)return say('请先填写说说正文。',true);
@@ -845,7 +864,19 @@ function sharedNeeds(){
   if(!$('nearby').validity.valid||Number($('nearby').value)<1)needs.push('把「群聊现场」的同群公共发言设为 1 条');
   return needs;
 }
+function syncScenePhoto(){
+  const needs=[];
+  if(!$('guests').checked)needs.push('允许访客回复');
+  if(!$('groups').value.trim())needs.push('添加白名单群');
+  if(!(Number($('chance').value)>0))needs.push('将上方群友接话概率设为大于 0');
+  if(!(Number($('nearby').value)>0))needs.push('在「群聊现场」保留至少 1 条');
+  if(!$('see_group').checked)needs.push('在「聊天识图」勾选「白名单群聊」');
+  $('scenePhotoHint').textContent=needs.length?'生效还需：'+needs.join('；')+'。':
+    $('scene_photo').checked?'条件已满足，保存后生效。':'勾选并保存即可生效。';
+}
+for(const id of ['guests','groups','scene_photo','chance','see_group'])$(id).addEventListener('input',syncScenePhoto);
 function syncSharedRecall(event){
+  syncScenePhoto();
   const box=$('shared_recall'),needs=sharedNeeds();
   // Clearing a number temporarily while typing a replacement is not a final opt-out.
   if(needs.length&&event?.type!=='input')box.checked=false;
@@ -865,7 +896,7 @@ $('shared_recall').addEventListener('click',async event=>{
 for(const id of ['recall','shared_recall','nearby'])$(id).addEventListener('change',syncSharedRecall);
 $('nearby').addEventListener('input',syncSharedRecall);
 $('visitorZero').onclick=()=>{
-  $('stream_mode').value='0';
+  $('stream_mode').value='0';$('scene_photo').checked=false;
   for(const key of ['group_count','guest_count','nearby'])$(key).value=0;
   $('shared_recall').checked=$('recall').checked=$('remember').checked=false;syncSharedRecall();dirty=true;say('访客与群聊将不读历史、不新增群友存档。请保存互动设置。');
 };

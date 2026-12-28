@@ -83,7 +83,14 @@ def stamps(scope,state,b,access,limits):
     policy=[b[k] for k in ('capture_feelings','capture_cards','portrait_mode','portrait_every','history_count','summary_every','use_memory','use_rules','auto_summary','use_profile')]
     policy.extend(b['palace'][k] for k in ('cycle','commit','keep_recent'))
     life=[b[k] for k in ('social','vision','poke','unsaid','guests','proactive','minutes','unanswered_limit','quiet_start','quiet_end','split','bubble_max','typing_speed','casual_bubbles','avoid_repeat','auto_summary')]
-    return dict(scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
+    # Chat can arrive while the user edits a draft. Only accept it on the same binding,
+    # card and settings, never across a re-pair, change of visibility or concurrent write.
+    card=next((r for r in state.get('roles',[]) if r['id']==state.get('role')),None)
+    public=stamp(scope,state.get('connectionCode'),card,b['quiet_start'],b['quiet_end'])
+    zone=stamp(public,b['zone'],limits.get('zone'))
+    return dict(draft=zone,zone_publish=zone,zone_settings=zone,zone_check=zone,
+                signature_settings=stamp(public,b['signature']),
+                scope=scope,select=stamp(scope,state.get('models'),state.get('roles'),state.get('presets')),
                 settings=stamp(scope,life,policy,access,limits,state.get('merge'),state.get('debounce'),state.get('guest_cooldown'),
                                state.get('penguin_only'),state.get('group_roles'),state.get('roles')),
                 privacy=stamp(scope,b['use_warrior'],b['familiar_tone']),

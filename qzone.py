@@ -6,6 +6,27 @@ from datetime import datetime
 from .local_tools import check, clean, Unavailable, natural_delay
 
 
+class CardApprovalRequired(Unavailable):
+    pass
+
+
+def card_version(state, scope, approved):
+    """Validate the exact local opt-in, including old books and refreshed role lists."""
+    role = next((r for r in state.get('roles', []) if r['id'] == state['role']), None)
+    if role is None and 'roles' in state:
+        raise CardApprovalRequired('当前角色不在工坊列表中，请更新列表并重新选择角色。')
+    version = (role or {}).get(scope + 'Version')
+    if role and role.get('groupVersion') and not version:
+        raise CardApprovalRequired('请先更新工坊列表。若仍未生效，请确认企鹅服务已支持自用卡空间和签名。')
+    if version != approved:
+        raise CardApprovalRequired('自用卡未确认或已变化，请更新工坊列表并重新确认。')
+    return version
+
+
+def writes_text(zone):
+    return zone['publish'] or zone['reply'] or zone['comment']
+
+
 def defaults():
     return dict(publish=False, hour=12, visibility=64, reply=False, comment=False, like=False,
                 allow=[], since=0, recent=[], day='', cursor=0, last='', fault=False)
@@ -27,7 +48,7 @@ def settings(data, bot, previous):
 
 
 def enabled(z):
-    return not z['fault'] and any(z[k] for k in ('publish','reply','comment','like'))
+    return not z['fault'] and (writes_text(z) or z['like'])
 
 
 def marker(*parts):
@@ -61,13 +82,18 @@ class Space:
         data=await self._call('get_login_info')
         check(isinstance(data,dict) and str(data.get('user_id'))==str(self.bot),'Bot QQ 号不符，已停止操作。')
 
-    async def signature(self, text):
-        check(valid_signature(text),'签名格式不合适，未修改。')
+    async def _write(self, name, **args):
         await self.authorize()
         await self.verify()
-        result = await self._call('set_self_longnick', longNick=text)
+        result = await self._call(name, **args)
+        # Some bridges report an explicit rejection instead of throwing an exception.
         check(result is not False and not (isinstance(result,dict) and result.get('success') is False),
-              'QQ 没有确认签名更新。')
+              'QQ 接口返回操作失败，请先核对 QQ，未自动重试。')
+        return result
+
+    async def signature(self, text):
+        check(valid_signature(text),'签名格式不合适，未修改。')
+        await self._write('set_self_longnick', longNick=text)
 
     def target(self, owner):
         check(str(owner)==str(self.bot) or str(owner) in self.allow,'不在空间白名单。')
@@ -87,9 +113,7 @@ class Space:
 
     async def publish(self, text, visibility):
         check(type(visibility) is int and visibility in (4,64),'只允许好友或本人可见。')
-        await self.authorize()
-        await self.verify()
-        out=await self._call('send_qzone_msg',content=clean(text,1000),ugc_right=visibility)
+        out=await self._write('send_qzone_msg',content=clean(text,1000),ugc_right=visibility)
         check(isinstance(out,dict) and out.get('tid'),'未收到说说编号，请先去 QQ 确认，不要重复发送。')
         return str(out['tid'])
 
@@ -100,9 +124,7 @@ class Space:
             check(target==self.bot and parent.get('comment_id') is not None and str(parent['comment_id']) and
                   str(parent.get('uin','')).isdigit(),'无法确认评论归属。')
             args.update(comment_id=str(parent['comment_id']),comment_uin=int(parent['uin']))
-        await self.authorize()
-        await self.verify()
-        result=await self._call('comment_qzone',**args)
+        result=await self._write('comment_qzone',**args)
         if parent is not None:
             check(isinstance(result,dict) and str(result.get('parent_comment_id'))==args['comment_id'] and
                   str(result.get('parent_comment_uin'))==str(args['comment_uin']), '未确认楼中楼回复，已暂停自动互动。')
@@ -110,9 +132,7 @@ class Space:
 
     async def like(self, owner, item):
         target=self.target(owner)
-        await self.authorize()
-        await self.verify()
-        return await self._call('like_qzone',target_uin=target,tid=str(item['tid']),abstime=epoch(item.get('time')))
+        return await self._write('like_qzone',target_uin=target,tid=str(item['tid']),abstime=epoch(item.get('time')))
 
 
 def recent(timestamp, z, now):

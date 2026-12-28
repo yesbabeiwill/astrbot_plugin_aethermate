@@ -11,7 +11,7 @@ from . import crystals
 
 def defaults():
     return dict(remember=False, recall=False, shared_recall=False, group_count=16, guest_count=16, nearby=0, stream_mode=0, stream_minutes=10, chance=0, gap=10, quote=0,
-                bot_chance=0, group_target='', group_minutes=120, topic_gate=False, see_admin=False, see_guest=False, see_group=False, see_reply=False)
+                bot_chance=0, group_target='', group_minutes=120, topic_gate=False, see_admin=False, see_guest=False, see_group=False, see_reply=False, scene_photo=False)
 
 
 def policy(raw):
@@ -19,7 +19,7 @@ def policy(raw):
     check(isinstance(raw['group_target'],str) and (not raw['group_target'] or re.fullmatch(r'[1-9][0-9]{3,19}',raw['group_target'])), '请填写一个白名单群号。')
     for key,low,high in [('bot_chance',0,100),('group_minutes',3,10080),('group_count',0,64),('guest_count',0,64),('nearby',0,200),('stream_minutes',0,10080),('stream_mode',0,2),('chance',0,100),('gap',1,1440),('quote',0,100)]:
         check(type(raw[key]) is int and low<=raw[key]<=high,'请检查接话概率、冷却时间、引用概率和群聊条数。')
-    for key in ('remember','recall','shared_recall','topic_gate','see_admin','see_guest','see_group','see_reply'):
+    for key in ('remember','recall','shared_recall','topic_gate','see_admin','see_guest','see_group','see_reply','scene_photo'):
         check(type(raw[key]) is bool)
     check(not raw['shared_recall'] or (raw['recall'] and raw['nearby']),
           '多人记忆需要开启读取存档，并设置至少 1 条同群公共发言。')
@@ -60,6 +60,7 @@ class Entry:
     mid: str
     expires: float
     number: int
+    is_reply: bool = False
 
     def describe(self, caption):
         if caption and not crystals.sensitive(caption):
@@ -72,6 +73,7 @@ class Room:
         self.rows=deque(maxlen=n)
         self.sequence=self.identities=0
         self.preview=None
+        self.photo=None  # One short-lived source, never part of an Entry or preview.
 
     def label(self,who):
         if who is None:return '你之前的回复'
@@ -134,11 +136,46 @@ class Chatter:
         self.record(key,reason)
         return False
 
+    def offer_photo(self,key,entry,source):
+        # A newer ordinary photo replaces the previous one, even if filtered.
+        room=self.buffers[key]
+        room.photo=None
+        if not entry:return
+        ttl=min(120,120+entry.stamp-time(),entry.expires-monotonic())
+        if ttl<=0:return
+        # Keep bounded transport fields only, not the event, bot, or entire batch.
+        data={}
+        for name in ('file_id','url','alt_url','file','base64'):
+            value=source.get(name)
+            if isinstance(value,int):value=str(value)
+            if not isinstance(value,str) or not value:continue
+            inline=name=='base64' or (name=='file' and value.startswith('base64://'))
+            if value.isascii() and len(value)<=(5600000 if inline else 8192):
+                if inline and str(data.get('file','')).startswith('base64://'):continue
+                data[name]=value
+        if not data:return
+        # Rooms are LRU ordered. Bound large inline sources across groups as well.
+        active=[r for r in self.buffers.values() if r.photo]
+        if len(active)>=8:active[0].photo=None
+        room.photo=(entry,monotonic()+ttl,data)
+
+    def take_photo(self,key,nearby,observed):
+        room=self.buffers.get(key)
+        if not room or not room.photo:return None
+        row,until,data=room.photo
+        if until<=monotonic() or row in observed:
+            room.photo=None  # Already part of this turn's own image(s).
+        elif row in nearby[-6:]:
+            room.photo=None  # Single use, including failed reads.
+            return row,until,data
+        return None
+
     def prune(self):
         now=monotonic()
         for key,room in list(self.buffers.items()):
             while room.rows and room.rows[0].expires<=now:room.rows.popleft()
             if room.preview and room.preview['expires']<=now:room.preview=None
+            if room.photo and (room.photo[1]<=now or room.photo[0] not in room.rows):room.photo=None
             if not room.rows:del self.buffers[key]
         self.next={k:t for k,t in self.next.items() if t>now}
 

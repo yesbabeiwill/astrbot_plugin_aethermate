@@ -175,17 +175,10 @@ async def resolve_quote(event,group,sender,ref):
     if ref.get('other_target') and uid==bot:return dict(skip=True)
     parts=raw.get('message')
     item=attachment(raw,[])
-    photos=[]
-    if isinstance(parts,list):
-        for part in parts:
-            if not hasattr(part,'get'):continue
-            if part.get('type')=='image':photos.append(part)
-            elif part.get('type')=='mface' and hasattr(part.get('data'),'get'):
-                data=part['data']
-                if data.get('url') or str(data.get('file','')).startswith('base64://'):
-                    photos.append(dict(type='image',data=data))
-            if len(photos)>4:break
-    picture=stickers.incoming_photos({'message':photos})
+    from astrbot.api.message_components import Reply
+    chain=next((m.chain for m in event.get_messages() if isinstance(m,Reply) and str(m.id)==ref['mid']
+                and str(getattr(m,'sender_id',None) or uid)==uid and getattr(m,'chain',None)),())
+    picture=stickers.incoming_photos(raw,chain,verified_quote=True)
     if picture:
         for photo in [picture,*picture['more']]:photo['quoted']=True
     text=visible_parts(parts)

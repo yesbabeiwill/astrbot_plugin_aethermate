@@ -282,7 +282,7 @@
 <div class="row"><h2>同群公共发言</h2><div class="row" id="sceneChoices"><button data-count="0">关闭</button><button data-count="20">20 条</button><button data-count="50">50 条</button><button data-count="100">100 条</button><button data-count="200">200 条</button></div></div>
 <div class="pick social"><label>最近几条 · 0–200<input id="nearby" type="number" min="0" max="200" required></label><label>保留几分钟 · 0 不限时<input id="stream_minutes" type="number" min="0" max="10080" required></label><label>收听范围<select id="stream_mode"><option value="0">仅普通发言</option><option value="1">普通发言和企鹅互动</option><option value="2">完整现场 · 含互相 @</option></select></label></div>
 <p>只听白名单群。点条数会选「完整现场」，不会开启画像或随机接话。</p>
-<details><summary>能听到哪些内容？</summary><p>仅限开启后 AstrBot 交给企鹅的消息。「企鹅互动」包括 @ 企鹅的发言和企鹅的回复。「完整现场」还会记录群友互相 @ 的发言，企鹅不会因此抢答。每群独立，保存互动设置、换角色或重启会清空现场，不回捞。完整现场每条文字取前 360 字，其他模式取前 120 字；过滤敏感内容，过长优先保留最近的消息。识图只复用已有描述，不为旁听额外识图。</p><p>请先告知群友。现场只缓存在本机，回复时会把选中的内容交给模型，条数越多可能越贵。群友的公开记忆需在「群友记忆」另开。</p></details>
+<details><summary>能听到哪些内容？</summary><p>仅限开启后 AstrBot 交给企鹅的消息。「企鹅互动」包括 @ 企鹅的发言和企鹅的回复。「完整现场」还会记录群友互相 @ 的发言，企鹅不会因此抢答。每群独立，保存互动设置、换角色或重启会清空现场，不回捞。完整现场每条文字取前 360 字，其他模式取前 120 字；过滤敏感内容，过长优先保留最近的消息。旁听时不额外下载或识图。想让企鹅接话时看到刚才的图，请在「随机接话」开启「接话时看刚才的群图」。</p><p>请先告知群友。现场只缓存在本机，回复时会把选中的内容交给模型，条数越多可能越贵。群友的公开记忆需在「群友记忆」另开。</p></details>
 <div class="row"><h2>本机现场</h2><select id="sceneGroup" aria-label="白名单群"></select><button id="sceneStats">刷新统计</button><button id="scenePreview">查看上次带入</button></div>
 <div id="sceneNumbers" aria-live="polite"></div><p id="sceneHint"></p><ol id="sceneLines"></ol>
 </div><div data-pane="chatter"><h2>群聊接话</h2><div class="pick social"><label>群友普通消息接话概率 · %<input id="chance" type="number" min="0" max="100"></label><label>每群最短间隔 · 分钟<input id="gap" type="number" min="1" max="1440"></label><label>群回复引用原消息 · %<input id="quote" type="number" min="0" max="100"></label></div>
@@ -290,6 +290,13 @@
 <p>群友接话填 0 只等人叫，填 5 表示每条符合条件的消息有 5% 机会接话。每次接话后至少等满设定间隔，再随机多等一小会儿。仅白名单群，免打扰时段不随机接话。引用填 0 从不引用，100 始终引用有消息 ID 的普通消息。随机接话间隔按群独立计算，不影响直接 @。访客和群聊共用每日额度。</p>
 <label class="check"><input type="checkbox" id="topic_gate">只在看到提问或邀请时随机接话</label>
 <p>本机按问号、「有人」「求推荐」等文字判断，不额外调用模型。不会限制直接 @Bot。</p>
+<div class="inset">
+<h3>接话时看图</h3>
+<label class="check"><input type="checkbox" id="scene_photo">接话时看刚才的群图</label>
+<p>例如，甲发图，乙说「这是谁家的猫？」。企鹅抽中乙这句话时，可以结合甲的图接话，不需要 @ 或引用。</p>
+<p id="scenePhotoHint" aria-live="polite"></p>
+<p>只取本群最近 6 条现场发言、2 分钟内的最后一张普通群图，最多用一次。新图优先。不为旁听额外调用模型；接话时按识图方式计费。请先告知群友。</p>
+</div>
 <div class="inset">
 <h3>Bot 互动</h3>
 <p>以下两项遵守免打扰，使用访客额度，每只 Bot 的调用分别计费。</p>
@@ -365,7 +372,7 @@
 <div data-pane="usage"><hr><button class="text danger" id="erase">清空本角色全部本机内容及互动设置</button></div></section>
 <section id="profile" hidden>
 <div class="row"><h2 id="signTitle">自动换签名</h2><span class="tag" id="signCount"></span></div>
-<p>由当前角色自己写，直接换到 Bot 的 QQ 资料上，可能公开可见。不读私聊、记忆或本机词条。需接入端支持改签名。</p>
+<p>由当前角色自己写，直接换到 Bot 的 QQ 资料上，可能公开可见。自用卡需单独确认，不读私聊、记忆、私人世界书或本机词条。需接入端支持改签名。</p>
 <div class="inset"><div class="pick">
 <label>大约每隔<input id="signInterval" type="number" min="1" step="1" required></label>
 <label>单位<select id="signUnit"><option value="minute">分钟</option><option value="hour">小时</option><option value="day">天</option></select></label>
@@ -377,7 +384,7 @@
 </section>
 <section id="space" hidden>
 <div class="row"><h2 id="zoneTitle">QQ 空间</h2><button id="checkZone" class="ghost">检查连接</button></div>
-<p>操作的是 Bot 的真实 QQ 空间。只使用当前角色的公开工坊设定，不引用私聊、记忆或本机词条。需接入端支持空间操作。</p><p id="zoneStatus" role="status" class="inset"></p>
+<p>操作的是 Bot 的真实 QQ 空间。自用卡需确认后才用于写说说、评论和回复。不会读取私聊、记忆、私人世界书或本机词条。需接入端支持空间操作。</p><p id="zoneStatus" role="status" class="inset"></p>
 <div class="pick"><label>新说说谁能看<select id="visibility"><option value="64">仅自己可见</option><option value="4">QQ 好友可见</option></select></label><label>每天大约几点发<select id="postHour"></select></label></div>
 <p>选「QQ 好友可见」时，Bot 的好友都可能看到。下方白名单只管主动评论和点赞。首次发布请用无隐私内容，从好友端核对实际范围。</p>
 <label class="check"><input type="checkbox" id="zonePublish">每天让角色发一条说说</label>
@@ -413,4 +420,4 @@
 <dialog id="decision" aria-labelledby="decisionTitle" aria-describedby="decisionBody">
 <h2 id="decisionTitle">确认操作</h2><p id="decisionBody"></p>
 <div class="row"><button class="ghost" id="decline" autofocus>取消</button><button id="accept">确认</button><button type="button" id="saveCurrent" hidden>保存当前设置</button></div>
-</dialog><script type="module" src="./app.js?v=0817"></script></body></html>
+</dialog><script type="module" src="./app.js?v=0824"></script></body></html>

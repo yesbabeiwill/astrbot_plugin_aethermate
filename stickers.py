@@ -8,6 +8,7 @@ import secrets
 from urllib.parse import urlsplit
 
 import aiohttp
+from yarl import URL
 from PIL import Image
 from .local_tools import check, clean, sticker_bytes, Unavailable
 
@@ -43,6 +44,9 @@ def thumbnail(raw):
     raise Unavailable('请换一张更小的图。')
 
 
+IMAGE_FIELDS = ('file','url','file_id','base64')
+
+
 def incoming(raw, *, photos=False):
     # Gallery collection excludes ordinary photos; chat vision is separate and opt-in.
     parts = raw.get('message') if hasattr(raw, 'get') else None
@@ -53,20 +57,38 @@ def incoming(raw, *, photos=False):
             continue
         data = part.get('data')
         if hasattr(data, 'get') and (photos or str(data.get('sub_type', data.get('subType'))) == '1'):
-            return {key: data.get(key) for key in ('file', 'url')} if photos else data
+            return {key: data.get(key) for key in IMAGE_FIELDS} if photos else data
     return None
 
 
-def incoming_photos(raw):
+def incoming_photos(raw, components=(), *, verified_quote=False):
+    from astrbot.api.message_components import Image as QQImage
     parts=raw.get('message') if hasattr(raw,'get') else None
-    if not isinstance(parts,list):return None
     # Keep the first four plus an overflow marker; never bill a truncated batch.
     photos=[]
-    for part in parts:
-        if hasattr(part,'get') and part.get('type')=='image':
-            photo=incoming({'message':[part]},photos=True)
-            if photo:photos.append(photo)
-            if len(photos)>4:break
+    for part in parts if isinstance(parts,list) else ():
+        if not hasattr(part,'get') or part.get('type') not in ('image','mface'):continue
+        data=part.get('data')
+        if not hasattr(data,'get'):continue
+        if part.get('type')=='mface' and not (data.get('url') or data.get('file_id') or data.get('base64')
+                                             or str(data.get('file','')).startswith('base64://')):continue
+        photos.append({key:data.get(key) for key in IMAGE_FIELDS})
+        if len(photos)>4:break
+    # Top level only. A verified group quote must itself contain the image;
+    # matching AstrBot components may supplement, not replace, that evidence.
+    extra=[]
+    for m in components:
+        if isinstance(m,QQImage):extra.append({key:getattr(m,key,None) for key in IMAGE_FIELDS})
+        if len(extra)>4:break
+    if not photos and not verified_quote:photos=extra
+    elif len(extra)==len(photos):
+        for photo,alt in zip(photos,extra):
+            for key,value in alt.items():
+                if value and not photo.get(key):photo[key]=value
+            alt_url=alt['url'] or image_url(alt['file'])
+            if alt_url and alt_url!=photo['url']:photo['alt_url']=alt_url
+            if str(alt['file']).startswith('base64://') and not str(photo['file']).startswith('base64://'):
+                photo['base64']=alt['file'][9:]
     return {**photos[0],'more':photos[1:]} if photos else None
 
 
@@ -78,15 +100,16 @@ def quoted_image(raw, messages):
     reply = next((part.get('data') for part in parts if hasattr(part, 'get') and part.get('type') == 'reply'), None)
     if not hasattr(reply, 'get') or reply.get('id') is None:
         return None
-    from astrbot.api.message_components import Image, Reply
+    from astrbot.api.message_components import Reply
     for msg in messages:
         if not isinstance(msg, Reply) or str(msg.id) != str(reply['id']):
             continue
         if not msg.chain:
             break
-        photos=[{'file':item.file,'url':item.url,'quoted':True} for item in msg.chain if isinstance(item,Image)][:5]
-        if photos:return {**photos[0],'more':photos[1:]}
-        return None  # Resolved text-only quote.
+        picture=incoming_photos(None,msg.chain)
+        if picture:
+            for photo in [picture,*picture['more']]:photo['quoted']=True
+        return picture  # None for a resolved text-only quote.
     return {'quoted': True, 'unavailable': True}
 
 
@@ -118,24 +141,68 @@ def chat_image(raw, edge):
     raise Unavailable('图片压缩后仍然太大。')
 
 
-async def read_received(data, edge=None):
-    inline = str(data.get('file', ''))
-    if inline.startswith('base64://'):
-        check(len(inline) <= 5600000)
-        raw = base64.b64decode(inline[9:], validate=True)
-    else:
-        url = str(data.get('url') or inline)
-        parsed = urlsplit(url)
-        check(parsed.scheme == 'https' and parsed.netloc in {'multimedia.nt.qq.com.cn', 'gchat.qpic.cn', 'c2cpicdw.qpic.cn'})
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=6), auto_decompress=False) as http:
-            async with http.get(url, allow_redirects=False) as response:
-                check(response.status == 200)
-                raw = bytearray()
-                async for chunk in response.content.iter_chunked(65536):
-                    raw.extend(chunk)
-                    check(len(raw) <= 4 * 1024 * 1024)
-    if edge:return await asyncio.to_thread(chat_image,raw,edge)
-    return await asyncio.to_thread(thumbnail, raw)
+IMAGE_HOSTS = {'multimedia.nt.qq.com.cn','multimedia.nt.qq.com','gchat.qpic.cn','c2cpicdw.qpic.cn'}
+
+
+def image_url(value):
+    # Some bridges report HTTP. Upgrade only known QQ hosts; never fetch plaintext.
+    if not isinstance(value,str) or len(value)>8192 or '\\' in value or not re.fullmatch(r'[!-~]+',value):return None
+    try:parsed=urlsplit(value)
+    except ValueError:return None
+    if parsed.scheme not in ('http','https') or parsed.netloc.lower() not in IMAGE_HOSTS or parsed.fragment:return None
+    return 'https:'+value[value.index(':')+1:]
+
+
+async def download_image(url):
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=6), auto_decompress=False) as http:
+        # Preserve the signed query, including escaped '+' and '/'.
+        async with http.get(URL(url,encoded=True),allow_redirects=False) as response:
+            check(response.status==200)
+            raw=bytearray()
+            async for chunk in response.content.iter_chunked(65536):
+                raw.extend(chunk)
+                check(len(raw)<=4*1024*1024)
+            return raw
+
+
+async def read_received(data, edge=None, event=None):
+    async def convert(raw):
+        if edge:return await asyncio.to_thread(chat_image,raw,edge)
+        return await asyncio.to_thread(thumbnail,raw)
+
+    tried=set()
+    async def read(source):
+        file=str(source.get('file') or '')
+        encoded=file[9:] if file.startswith('base64://') else source.get('base64')
+        if isinstance(encoded,str) and encoded:
+            if encoded.startswith('base64://'):encoded=encoded[9:]
+            check(len(encoded)<=4*((4*1024*1024+2)//3))
+            try:return await convert(base64.b64decode(encoded,validate=True))
+            except (Unavailable,OSError,ValueError):pass
+        for value in (source.get('url'),file,source.get('alt_url')):
+            url=image_url(value)
+            if not url or url in tried:continue
+            tried.add(url)
+            try:return await convert(await download_image(url))
+            except (aiohttp.ClientError,asyncio.TimeoutError,Unavailable,OSError,ValueError):continue
+        raise Unavailable('QQ 未返回可用图片。')
+
+    try:return await read(data)
+    except Unavailable:
+        if not getattr(event,'bot',None):raise
+    # One lookup on the receiving Bot. Neither segments nor bridge responses
+    # may name a local path to open. No model request is retried here.
+    def identifier(value):
+        return isinstance(value,(str,int)) and re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.=-]{0,511}',str(value))
+    fid,file=data.get('file_id'),data.get('file')
+    args={'self_id':int(event.get_self_id())}
+    if identifier(fid):args['file_id']=str(fid)
+    if identifier(file):args['file']=str(file)
+    elif 'file_id' in args:args['file']=args['file_id']
+    else:raise Unavailable('QQ 未返回可用图片编号。')
+    info=await asyncio.wait_for(event.bot.call_action('get_image',**args),8)
+    check(hasattr(info,'get') and str(info.get('self_id',args['self_id']))==str(args['self_id']))
+    return await read(info)
 
 
 def terms(text):
