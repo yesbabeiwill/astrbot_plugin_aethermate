@@ -24,8 +24,9 @@ from astrbot.api.message_components import At
 from astrbot.api.star import Context, Star
 
 
-SITE = "https://electricsheepapi.top/companion/qq"
-API = "https://electricsheepapi.top/companion/api/qq/"
+ORIGIN = "https://dianziyangx.cc"
+SITE = ORIGIN + "/companion/qq"
+API = ORIGIN + "/companion/api/qq/"
 HELP = ("同行自检 · 核对管理员和 Bot，免费，不用授权\n"
         "同行配对 · 网页仅授权，角色和模型在本机选\n"
         "同行连接 · 授权后连接，在 AstrBot 打开南方度假企鹅\n"
